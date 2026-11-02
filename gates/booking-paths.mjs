@@ -11,8 +11,6 @@
  *
  * WHAT IT PROVES. After each event the page must show the step the machine says it is in, the checkout and quote exits
  * must leave, and the page's SHADOW machine must not have reported a disagreement (`shadow.disagree` through track).
- * One disagreement is already known and is reported, not failed: a review the machine calls request-only still reads
- * "Pay ... and book" (finding 2 of the 2026-11-02 statechart report; stage 4 of the migration fixes the page).
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { FILE, readCommitted } from './_booking-paths.mjs';
@@ -46,7 +44,7 @@ const zip = Object.entries(catalog.postal_codes).find(([, slug]) => slug === are
 const LAST = { this_week: 'This week', two_weeks: '1–2 weeks ago', month: '3–6 weeks ago', longer: 'Longer than that' };
 const HEADING = { service: /what do you need/i, price: /here.s your price/i, zip: /where.s your yard/i, day: /when should we/i, details: /almost done/i, review: /review your booking/i, waitlisted: /you.re on the list/i, request: /booking received/i };
 
-let pass = 0, fail = 0, known = 0;
+let pass = 0, fail = 0;
 const browser = await chromium.launch();
 for (const path of tier.paths) {
   const ctx = await browser.newContext();
@@ -65,7 +63,7 @@ for (const path of tier.paths) {
     if (name === 'waitlist') return route.fulfill({ json: { ok: true } });
     return route.fulfill({ status: 404, json: { error: 'stubbed: not part of the booking journey' } });
   });
-  let failure = '', knownNote = '';
+  let failure = '';
   try {
     for (let i = 0; i < path.steps.length && !failure; i++) {
       const s = path.steps[i], e = s.event, u = s.ui;
@@ -107,7 +105,7 @@ for (const path of tier.paths) {
           await page.fill('#bk-name', 'Test Person'); await page.fill('#bk-address', '1 Test St'); await page.fill('#bk-email', 'test@example.com'); await page.fill('#bk-phone', '8055550100');
           await btn('Review and book').click(); break;
         case 'AGREE': { const box = page.locator('[data-consent-block] input[type=checkbox]'); if (await box.count()) await box.setChecked(e.on); break; }
-        case 'CHECKED_OUT': await btn(/Pay .* and book|Save my card and book/).click(); break;
+        case 'CHECKED_OUT': await btn(/Pay .* and book|Save my card and book|Send my booking request/).click(); break;
         case 'JOINED': await page.fill('#wl-email', 'test@example.com'); await btn('Tell me when you reach me').click(); break;
         case 'BACK': await btn('Back').click(); break;
         default: failure = `no driver for ${e.type}`;
@@ -117,21 +115,16 @@ for (const path of tier.paths) {
       if (s.exit === 'stripe') await page.waitForURL(/stub=checkout/, { timeout: 5000 }).catch(() => { failure = `step ${i + 1} ${e.type}: expected to leave for checkout, at ${page.url()}`; });
       else if (s.exit === 'quote') await page.waitForURL(/custom-quote/, { timeout: 5000 }).catch(() => { failure = `step ${i + 1} ${e.type}: expected to leave for a quote, at ${page.url()}`; });
       else if (HEADING[s.step]) await page.getByRole('heading', { name: HEADING[s.step] }).first().waitFor({ timeout: 5000 }).catch(() => { failure = `step ${i + 1} ${e.type}: expected the ${s.step} screen`; });
-      if (!failure && s.step === 'review' && s.outcome === 'request') knownNote = 'review is request-only but still says Pay';
       if (e.type === 'DATES') await page.waitForTimeout(0);
     }
     const shadowSaid = posted.filter((b) => b.step === 'shadow.disagree').map((b) => b.detail);
-    const ignorable = (d) => /^review says Pay but/.test(d);
-    const real = shadowSaid.filter((d) => !ignorable(d));
-    if (!failure && real.length) failure = `shadow machine disagreed: ${real.join(' | ')}`;
-    if (!failure && shadowSaid.some(ignorable)) known++;
+    if (!failure && shadowSaid.length) failure = `shadow machine disagreed: ${shadowSaid.join(' | ')}`;
   } catch (err) { failure = String(err.message || err).split('\n')[0]; }
   const label = `path ${path.n}: ${path.steps.map((s) => s.event.type).join(' > ').slice(0, 100)}`;
-  console.log(`  ${failure ? 'FAIL' : 'PASS'}  ${label}${failure ? ` — ${failure}` : knownNote ? ` (known: ${knownNote})` : ''}`);
+  console.log(`  ${failure ? 'FAIL' : 'PASS'}  ${label}${failure ? ` — ${failure}` : ''}`);
   failure ? fail++ : pass++;
   await ctx.close();
 }
 await browser.close();
-console.log(`  note  ${known} paths reached the known request-only review that still says Pay`);
 console.log(`RESULT: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

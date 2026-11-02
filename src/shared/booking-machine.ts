@@ -20,7 +20,7 @@ import { setup, assign, and, stateIn } from 'xstate';
 import { graphOf } from './service-graph.ts';
 import { tierPrice, CATCH_UP_SERVICE, type Catalog } from './pricing.ts';
 import {
-  answerThatCounts, bookingOf, settle, offerRows, sizeChoices, toggledTier, toggledPlan, toggledFollow,
+  answerThatCounts, bookingOf, settle, offerRows, lastCleanedAsked, repeatsChosen, sizeChoices, toggledTier, toggledPlan, toggledFollow,
   emptySelection, type Policy, type Selection, type Lane,
 } from './booking-derive.ts';
 
@@ -174,13 +174,14 @@ export function createBookingMachine(catalog: Catalog, policy: Policy) {
 
       price: {
         on: {
-          TOGGLE_ADDON: { guard: ({ context, event }: A) => addOnRows(context.sel.service).some((r) => r.tiers.some((t) => t.id === E(event, 'TOGGLE_ADDON').id)), ...withSel(undefined, (c: Ctx, e: any) => ({ addOns: toggledTier(c.sel.addOns, e.rowIds, e.id) })) },
+          TOGGLE_ADDON: { guard: ({ context, event }: A) => addOnRows(context.sel.service).some((r) => r.tiers.some((t) => t.id === E(event, 'TOGGLE_ADDON').id) && !repeatsChosen(catalog, graph, context.sel.addOns, r.other_slug)), ...withSel(undefined, (c: Ctx, e: any) => ({ addOns: toggledTier(c.sel.addOns, e.rowIds, e.id) })) },
           TOGGLE_PLAN: { guard: ({ context, event }: A) => addOnRows(context.sel.service).some((r) => r.plans.some((p) => p.id === E(event, 'TOGGLE_PLAN').id)), ...withSel(undefined, (c: Ctx, e: any) => ({ addPlans: toggledPlan(c.sel.addPlans, e.rowIds, e.id) })) },
           SET_FOLLOW: { guard: ({ context, event }: A) => followRows(context.sel.service).some((r) => r.plans.some((p) => p.id === E(event, 'SET_FOLLOW').id)), ...withSel(undefined, (c: Ctx, e: any) => ({ addPlans: toggledFollow(c.sel.addPlans, e.id) })) },
           ANSWER_LAST: { guard: ({ context }: A) => context.sel.service === CATCH_UP_SERVICE, ...withSel(undefined, (_c: Ctx, e: any) => ({ lastCleaned: e.key, ...(e.key === 'this_week' || e.key === 'two_weeks' ? { deepClean: '' } : {}) })) },
           SET_DEEP: { guard: ({ context }: A) => context.sel.service === CATCH_UP_SERVICE, ...withSel(undefined, (c: Ctx, e: any) => ({ deepClean: c.sel.deepClean === e.id ? '' : e.id })) },
           SET_LANE: { guard: 'laneAllowed', ...withSel(undefined, (_c: Ctx, e: any) => ({ lane: e.lane })) },
           CONTINUE: [
+            { guard: ({ context }: A) => lastCleanedAsked(catalog, context.sel.service) && !context.sel.lastCleaned },
             { guard: ({ context }: A) => context.city, target: 'day', actions: push('price') },
             { target: 'zip', actions: push('price') },
           ],

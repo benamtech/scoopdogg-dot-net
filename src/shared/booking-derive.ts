@@ -17,7 +17,7 @@
  * catch-up row, the extras, the posted body) reads it.
  */
 import { quoteBooking, quoteOneTime, catchUpFor, CATCH_UP_SERVICE, type Catalog, type Package, type Quote, type OneTimeQuote, type CatchUp, type Tier } from './pricing.ts';
-import { offeredWith, type Graph } from './service-graph.ts';
+import { offeredWith, relate, type Graph } from './service-graph.ts';
 
 export type Lane = 'prepay' | 'payafter';
 
@@ -81,6 +81,16 @@ export function offerRows(catalog: Catalog, graph: Graph, service: string, kind:
     tiers: catalog.tiers.filter((t) => t.service_slug === r.other_slug && priced(t)).sort((a, b) => a.sort_order - b.sort_order),
     plans: catalog.packages.filter((p) => p.service_slug === r.other_slug).sort((a, b) => a.sort_order - b.sort_order),
   })).filter((r) => r.tiers.length || r.plans.length);
+}
+
+/** The last-cleaned answer is what prices a first visit, so a plan cannot go on without it. */
+export const lastCleanedAsked = (catalog: Catalog, service: string) =>
+  service === CATCH_UP_SERVICE && catalog.tiers.some((t) => t.service_slug === 'one-time-dog-poop-cleanup' && !t.requires_quote && t.price_cents);
+
+/** A row an add-on already chosen would repeat. It comes back if that add-on is taken off. */
+export function repeatsChosen(catalog: Catalog, graph: Graph, addOns: string[], slug: string) {
+  const chosen = addOns.map((id) => catalog.tiers.find((t) => t.id === id)?.service_slug).filter(Boolean) as string[];
+  return chosen.some((c) => c !== slug && ['included', 'upgrade'].includes(relate(graph, c, slug).relation));
 }
 
 export type Booking = {
