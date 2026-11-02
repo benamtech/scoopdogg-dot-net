@@ -76,6 +76,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           trusted: String(req.headers['x-scoopdogg-verifier'] ?? '') === 'gate',
           entry: body.entry ? String(body.entry) : null,
           control: body.control ? String(body.control) : null,
+          detail: body.detail ? String(body.detail).slice(0, 400) : null,
         });
         return sendJson(res, 200, r);
       } catch (e) {

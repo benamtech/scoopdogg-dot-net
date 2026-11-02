@@ -92,6 +92,8 @@ export type TrackInput = {
   phone?: string | null;
   /** The referrer's host, or a reserved verifier value when `trusted`. See `normaliseSource`. */
   source?: string | null;
+  /** Free text for a `shadow.*` step: what the page and the booking machine each believed. Clipped by the caller. */
+  detail?: string | null;
   /** True only for server-side callers. A browser never sets this. */
   trusted?: boolean;
   /** The page of this site the visitor was on when they entered the funnel. See `normaliseEntry`. */
@@ -196,6 +198,17 @@ export async function track(input: TrackInput, q?: Queryable): Promise<{ recorde
         payload: { source, entry: normaliseEntry(input.entry) },
       });
       return { recorded: true, event: contact };
+    }
+
+    // THE BOOKING MACHINE RUNS IN SHADOW (src/shared/booking-machine.ts) and says so here when it disagrees with the
+    // page. That is a note about the code, not a step the customer reached: it is one event on the session and it never
+    // touches `funnel_sessions`, so the growth board's step, price and lane cannot be moved by it.
+    if (step.startsWith('shadow.')) {
+      await appendEvent(client as never, {
+        subjectKind: 'booking', subjectId: id, type: 'booking.shadow_disagreed', to: step, actorKind: 'customer',
+        payload: { detail: String(input.detail ?? '').slice(0, 400) },
+      });
+      return { recorded: true, event: 'booking.shadow_disagreed' };
     }
 
     // The row is upserted with COALESCE so a later step never erases what an earlier one learned:

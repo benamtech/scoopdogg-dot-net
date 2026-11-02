@@ -410,9 +410,13 @@ export function catchUpForWeeks(catalog: Catalog, serviceSlug: string, weeks: nu
   return catchUpFor(catalog, serviceSlug, lastCleanedForWeeks(weeks));
 }
 
+/** The one service whose plan is "behind" when its yard was last cleaned long ago. Declared once; the
+ *  question on the page, the server's check and `src/shared/booking-derive.ts` all read this. */
+export const CATCH_UP_SERVICE = 'weekly-pooper-scooper-service';
+
 export function catchUpFor(catalog: Catalog, serviceSlug: string, lastCleaned: string | null | undefined): CatchUp {
   // Only a recurring plan can be "behind". A one-time job IS the catch-up.
-  if (serviceSlug !== 'weekly-pooper-scooper-service' || !lastCleaned) return { kind: 'none' };
+  if (serviceSlug !== CATCH_UP_SERVICE || !lastCleaned) return { kind: 'none' };
   const tier = catalog.tiers.find((t) => (t.covers_last_cleaned ?? []).includes(lastCleaned));
   if (!tier) return { kind: 'none' };
   // Inside the cadence: the tier exists so the ladder is complete, but nothing is owed.
