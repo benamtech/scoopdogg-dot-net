@@ -114,10 +114,32 @@ function stringsIn(value, out = []) {
   return out;
 }
 
+const DAY_Q = /what days do you (service|visit|work)|which days do you (service|visit|work)/i;
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+
+/** What startDates() will actually offer: the area's route days, else schedule.service_days. */
+function allowedDays(area, serviceDays = ALL_DAYS) {
+  const route = (area.service_weekdays ?? []).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
+  return [...new Set(route.length ? route : serviceDays)];
+}
+
+/** Every Question/Answer pair in the page's JSON-LD, whatever block it sits in. */
+function faqQuestions(value, out = []) {
+  if (Array.isArray(value)) { value.forEach((v) => faqQuestions(v, out)); return out; }
+  if (value && typeof value === 'object') {
+    if (value['@type'] === 'Question' && typeof value.name === 'string') {
+      const answer = value.acceptedAnswer?.text ?? value.suggestedAnswer?.[0]?.text ?? '';
+      out.push({ name: value.name, answer: String(answer) });
+    }
+    Object.values(value).forEach((v) => faqQuestions(v, out));
+  }
+  return out;
+}
+
 /** Check B for one page. Shared by the live scan and every rendered negative control. */
-function checkRenderedPage(area, html) {
+function checkRenderedPage(area, html, serviceDays = ALL_DAYS) {
   const out = [];
-  const allowed = new Set((area.service_weekdays ?? []).map((n) => WEEKDAYS[Number(n)]));
+  const allowed = new Set(allowedDays(area, serviceDays).map((n) => WEEKDAYS[n]));
   const main = mainHtmlOf(html);
   if (main === null) {
     out.push({ slug: area.slug, where: 'text', detail: 'no <main> region to read' });
@@ -126,6 +148,7 @@ function checkRenderedPage(area, html) {
       if (!allowed.has(day)) out.push({ slug: area.slug, weekday: day, where: 'text' });
     }
   }
+  const parsedLd = [];
   ldJsonBlocks(html).forEach((raw, i) => {
     let parsed;
     try {
@@ -134,12 +157,30 @@ function checkRenderedPage(area, html) {
       out.push({ slug: area.slug, where: 'JSON-LD', detail: `block ${i + 1} is not JSON: ${e.message}` });
       return;
     }
+    parsedLd.push(parsed);
     for (const text of stringsIn(parsed)) {
       for (const day of weekdaysIn(text)) {
         if (!allowed.has(day)) out.push({ slug: area.slug, weekday: day, where: 'JSON-LD' });
       }
     }
   });
+
+  // The day question must answer with the row's days (or, for a city with no route, with what
+  // startDates() really allows). Visible FAQ and FAQPage JSON-LD must carry the same answer.
+  const dayQ = parsedLd.flatMap((o) => faqQuestions(o)).find((q) => DAY_Q.test(q.name));
+  if (dayQ) {
+    const answer = dayQ.answer.replace(/\s+/g, ' ').trim();
+    const names = allowedDays(area, serviceDays).map((n) => WEEKDAYS[n]);
+    const anyDay = allowed.size === 7 && /\b(any day|every day|seven days|all week)\b/i.test(answer);
+    const missing = names.filter((d) => !new RegExp(`\\b${d}s?\\b`, 'i').test(answer));
+    if (!anyDay && missing.length) {
+      out.push({ slug: area.slug, where: 'FAQ', detail: `day answer does not name ${missing.join(', ')}: "${answer.slice(0, 100)}"` });
+    }
+    const visible = strip(main || '');
+    if (answer && !visible.includes(answer)) {
+      out.push({ slug: area.slug, where: 'FAQ', detail: 'visible FAQ answer differs from the JSON-LD answer' });
+    }
+  }
   return dedupe(out);
 }
 
@@ -204,6 +245,53 @@ function runControls() {
     ? ok('JSON-LD FAQ answer naming Friday for Ventura fails')
     : no('JSON-LD FAQ answer naming Friday for Ventura fails', 'detector blind');
 
+  const faqLd = (q, a) => ({
+    '@context': 'https://schema.org', '@type': 'FAQPage',
+    mainEntity: [{ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } }],
+  });
+
+  const dayNoDay = checkRenderedPage(ventura, page({
+    text: 'We will confirm your day when you book.',
+    ld: faqLd('What days do you service Ventura?', 'We will confirm your day when you book.'),
+  }));
+  dayNoDay.some((f) => f.where === 'FAQ' && /day answer does not name/.test(f.detail))
+    ? ok('a day question with no day in its answer fails')
+    : no('a day question with no day in its answer fails', JSON.stringify(dayNoDay));
+
+  const dayOk = checkRenderedPage(ventura, page({
+    text: 'We run Ventura routes on Tuesday and Thursday.',
+    ld: faqLd('What days do you service Ventura?', 'We run Ventura routes on Tuesday and Thursday.'),
+  }));
+  dayOk.length === 0
+    ? ok('a day answer naming the row days passes')
+    : no('a day answer naming the row days passes', JSON.stringify(dayOk));
+
+  const malibu = { slug: 'malibu', service_weekdays: [] };
+  const emptyAnswer = 'We can schedule Malibu visits on any day of the week, weekends included.';
+  const emptyAny = checkRenderedPage(malibu, page({
+    text: emptyAnswer,
+    ld: faqLd('What days do you service Malibu?', emptyAnswer),
+  }), [0, 1, 2, 3, 4, 5, 6]);
+  emptyAny.length === 0
+    ? ok('an empty-route city saying "any day of the week" passes (the engine allows all seven)')
+    : no('an empty-route city saying "any day of the week" passes (the engine allows all seven)', JSON.stringify(emptyAny));
+
+  const emptyNoDay = checkRenderedPage(malibu, page({
+    text: 'We will confirm your day when you book.',
+    ld: faqLd('What days do you service Malibu?', 'We will confirm your day when you book.'),
+  }), [0, 1, 2, 3, 4, 5, 6]);
+  emptyNoDay.some((f) => f.where === 'FAQ')
+    ? ok('an empty-route city with no day allowance in its answer fails')
+    : no('an empty-route city with no day allowance in its answer fails', 'detector blind');
+
+  const hiddenAnswer = checkRenderedPage(ventura, page({
+    text: 'Something else entirely.',
+    ld: faqLd('What days do you service Ventura?', 'We run Ventura routes on Tuesday and Thursday.'),
+  }));
+  hiddenAnswer.some((f) => f.where === 'FAQ' && /visible FAQ answer differs/.test(f.detail))
+    ? ok('a JSON-LD day answer that is not visible on the page fails')
+    : no('a JSON-LD day answer that is not visible on the page fails', JSON.stringify(hiddenAnswer));
+
   return rows;
 }
 
@@ -237,6 +325,8 @@ if (!existsSync(CATALOG)) {
 
 const catalog = JSON.parse(readFileSync(CATALOG, 'utf8'));
 const areas = catalog.areas ?? [];
+const serviceDays = Array.isArray(catalog.settings?.['schedule.service_days'])
+  ? catalog.settings['schedule.service_days'] : [0, 1, 2, 3, 4, 5, 6];
 const rowFindings = [];
 const renderFindings = [];
 
@@ -260,7 +350,7 @@ for (const area of areas) {
   }
   const html = readFileSync(file, 'utf8');
   ldBlocks += ldJsonBlocks(html).length;
-  for (const f of checkRenderedPage(area, html)) {
+  for (const f of checkRenderedPage(area, html, serviceDays)) {
     renderFindings.push(f.detail
       ? `${f.slug}: ${f.where} — ${f.detail}`
       : `${f.slug}: ${f.weekday} named in ${f.where} — not in service_weekdays [${(area.service_weekdays ?? []).join(',')}]`);

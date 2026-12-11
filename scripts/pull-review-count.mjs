@@ -115,5 +115,7 @@ for (const [key, value] of [
     [key, value]);
   console.log(`  ${key} = ${value}`);
 }
-console.log('\nA build is needed before the site shows it: scripts/pull-catalog.mjs publishes these keys.');
+console.log('\nThe database now holds the new count. Public pages read it on the next render, but the CDN holds the');
+console.log('old page until a purge: save any setting in the admin (a save purges) or redeploy. For the gates,');
+console.log('run scripts/pull-catalog.mjs so content/catalog.json carries the same rows.');
 await c.end();

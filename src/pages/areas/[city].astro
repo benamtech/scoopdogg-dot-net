@@ -31,7 +31,28 @@ if (!found) return new Response(null, { status: 404 });
 const a = found;
 const market = markets().find((m) => m.market === a.market);
 const nearby = (a.nearby_slugs ?? []).map((n) => areaBySlug(n)).filter(Boolean) as typeof areas;
-const days = (a.service_weekdays ?? []).map(weekdayName);
+const ALL_WEEK = [0, 1, 2, 3, 4, 5, 6];
+const routeDays = a.service_weekdays ?? [];
+const days = routeDays.map(weekdayName);
+// What the booking engine really allows. startDates() uses the area's route days, and falls back
+// to schedule.service_days for a city with no route yet (Thousand Oaks, Simi Valley, Malibu).
+// The FAQ answer and the facts line must say the same thing the engine will offer.
+const engineDays = routeDays.length ? routeDays : (() => {
+  const v = setting<unknown>('schedule.service_days', ALL_WEEK);
+  return Array.isArray(v) && v.every((n) => Number.isInteger(n)) ? (v as number[]) : ALL_WEEK;
+})();
+const engineAllWeek = new Set(engineDays).size === 7;
+const engineDayNames = engineDays.map(weekdayName);
+const dayAnswer = routeDays.length
+  ? `We run ${a.name} routes on ${days.join(' and ')}. Your day is confirmed when you book and stays the same every week.`
+  : engineAllWeek
+    ? `We can schedule ${a.name} visits on any day of the week, weekends included. Your day is confirmed when you book and stays the same every week.`
+    : `We can schedule ${a.name} visits on ${engineDayNames.join(' and ')}. Your day is confirmed when you book and stays the same every week.`;
+const DAY_Q = /what days do you (service|visit|work)/i;
+// The stored answer is prose and migration 061 removed its day claims. The row is the source of
+// the day, so the answer is computed here and used for BOTH the visible FAQ and the JSON-LD.
+const faqs = (a.faqs ?? []).map((f) => (DAY_Q.test(f.q) ? { ...f, a: dayAnswer } : f));
+if (!faqs.some((f) => DAY_Q.test(f.q))) faqs.push({ q: `What days do you service ${a.name}?`, a: dayAnswer });
 const zips = Object.entries(postalCodes).filter(([, slug]) => slug === a.slug).map(([zip]) => zip).sort();
 // The earliest start is a RULE, not a calendar date: public pages are CDN-cached until an admin
 // save (server/lib/site-cache.ts), so a date computed here would sit stale on the CDN.
@@ -40,7 +61,7 @@ const title = a.meta_title || `Dog Poop Cleanup in ${a.name}, CA | Scoop Dogg`;
 const description = a.meta_description || `Weekly dog poop cleanup in ${a.name}. Same day every week, first month half off, no contract.`;
 const steps = [
   { t: 'Enter your address', d: `We check it is on our ${a.name} route and show you the weekly price for your dogs.` },
-  { t: days.length ? `Pick ${days.join(' or ')}` : 'Pick your day', d: days.length ? `We are in ${a.name} on ${days.join(' and ')}. Your day stays the same every week.` : `Choose from the days we run in ${a.name}. Your day stays the same every week.` },
+  { t: days.length ? `Pick ${days.join(' or ')}` : 'Pick your day', d: days.length ? `We are in ${a.name} on ${days.join(' and ')}. Your day stays the same every week.` : engineAllWeek ? 'Pick any day of the week. Your day stays the same every week.' : `Pick ${engineDayNames.join(' or ')}. Your day stays the same every week.` },
   { t: `Start ${startDays} days after you book`, d: 'Pay your first month online, then run your plan from your account: skip, pause or cancel in a tap.' },
 ];
 const jsonLd = [
@@ -49,7 +70,7 @@ const jsonLd = [
     provider: { '@type': 'LocalBusiness', '@id': `${SITE_URL}/#business`, name: 'Scoop Dogg', telephone: '+18058698070' },
     areaServed: { '@type': 'City', name: `${a.name}, CA` },
   },
-  ...(a.faqs?.length ? [{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: a.faqs.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }] : []),
+  ...(faqs.length ? [{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqs.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })) }] : []),
 ];
 const check = 'M5 12l5 5 9-10';
 /**
@@ -112,8 +133,8 @@ const cityQuestions = questions().filter((q) => q.service === 'weekly-pooper-sco
           <h2 id="local" class="text-h2 text-forest-900">Yards in {a.name}</h2>
           {a.local_context && <p class="mt-6 text-lg text-ink-700">{a.local_context}</p>}
           <ul class="mt-6 space-y-2 text-base text-ink-700">
-            <li>{days.length ? `We run ${a.name} routes on ${days.join(' and ')}.` : `We schedule ${a.name} visits on any weekday.`}</li>
-            <li>{days.length ? `Earliest start: the first ${days.join(' or ')} at least ${startDays} days after you book.` : `Earliest start: ${startDays} days after you book.`}</li>
+            <li>{days.length ? `We run ${a.name} routes on ${days.join(' and ')}.` : engineAllWeek ? `We schedule ${a.name} visits on any day of the week, weekends included.` : `We schedule ${a.name} visits on ${engineDayNames.join(' and ')}.`}</li>
+            <li>{days.length ? `Earliest start: the first ${days.join(' or ')} at least ${startDays} days after you book.` : engineAllWeek ? `Earliest start: ${startDays} days after you book.` : `Earliest start: the first ${engineDayNames.join(' or ')} at least ${startDays} days after you book.`}</li>
             {zips.length > 0 && <li>ZIP codes served: {zips.join(', ')}</li>}
           </ul>
         </div>
@@ -155,14 +176,14 @@ const cityQuestions = questions().filter((q) => q.service === 'weekly-pooper-sco
     </div>
   </Section>
 
-  {a.faqs?.length > 0 && (
+  {faqs.length > 0 && (
     <Section tone="sand" rule labelledby="city-faq">
       <div class="grid gap-12 lg:grid-cols-12">
         <div class="lg:col-span-4">
           <p class="eyebrow mb-4">Questions</p>
           <h2 id="city-faq" class="text-h2 text-forest-900">{a.name} questions</h2>
         </div>
-        <div class="lg:col-span-8"><Faq items={a.faqs} /></div>
+        <div class="lg:col-span-8"><Faq items={faqs} /></div>
       </div>
     </Section>
   )}
