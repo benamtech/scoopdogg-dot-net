@@ -142,9 +142,9 @@ try {
     const emailB = `delivered+sd-funnel-b-${stamp}@resend.dev`;
     await page.fill('#bk-email', emailB);
     await page.fill('#bk-phone', `805333${stamp.slice(-4)}`);
-    // The contact is written from the details screen (debounced) as well as on submit. Give the
-    // debounce its window so the walk proves the abandoned-details write, not only the submit.
-    await settle();
+    // The contact is written from the details screen (debounced 2.5s) as well as on submit. Give
+    // the debounce its full window so the walk proves the abandoned-details write, not only submit.
+    await new Promise((r) => setTimeout(r, 3000));
     await page.getByRole('button', { name: /review and book/i }).click();
     await page.getByRole('heading', { name: /review your booking/i }).waitFor();
     const review = await page.locator('main').innerText();

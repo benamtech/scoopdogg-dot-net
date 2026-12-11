@@ -73,7 +73,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       // THE PURCHASE GA4 NEVER SAW. The tag fires from the page, and the page is gone by the time
       // a delayed payment lands. `ga_client_id` is on the Checkout metadata from the booking; the
       // payment key is the same value on both sides of a retry.
-      if (obj.payment_status === 'paid' && Number(obj.amount_total) > 0 && meta?.ga_client_id) {
+      // LIVE ONLY. A test-mode payment is AMTECH's walk (or a preview booking), and posting its
+      // value to the client's production GA4 property is the same pollution migration 033 ended
+      // for the funnel. The owner email below already carries this guard.
+      if (mode === 'live' && obj.payment_status === 'paid' && Number(obj.amount_total) > 0 && meta?.ga_client_id) {
         const paymentKey = `${mode}:${String(obj.payment_intent ?? obj.id)}`;
         try {
           await recordPurchase(paymentKey, {
@@ -98,7 +101,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       // A RENEWAL HAS NO BROWSER. The invoice is paid days after the session that started it, so
       // the tag cannot report it. The client id rode in on the subscription's own metadata; the
       // booking's attribution answers hold it for subscriptions made before that was set.
-      if (r.recorded && Number(obj.amount_paid) > 0) {
+      if (mode === 'live' && r.recorded && Number(obj.amount_paid) > 0) {
         const key = `${mode}:${String(obj.id)}`;
         try {
           const inv = obj as unknown as Stripe.Invoice;

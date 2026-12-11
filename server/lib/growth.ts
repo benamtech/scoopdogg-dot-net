@@ -271,7 +271,7 @@ export async function unfinished(withinMinutes = 60, q: Queryable = db()) {
   }
   const { rows } = await q.query(`
     select f.id, f.postal_code, f.city_name, f.step, f.price_cents_seen, f.name, f.phone, f.email,
-           f.started_at, f.last_seen_at, p.name as package_name, a.name as area_name
+           f.sms_consent, f.started_at, f.last_seen_at, p.name as package_name, a.name as area_name
       from funnel_sessions f
       left join packages p on p.id = f.package_id
       left join service_areas a on a.slug = f.area_slug
@@ -291,12 +291,15 @@ function toUnfinished(r: Record<string, unknown>) {
   const plan = r.package_name ? `${r.package_name}${price ? ` (${price}, first month half off)` : ''}` : 'weekly service';
   const body = `Hi${first ? ` ${first}` : ''} — Josue from Scoop Dogg. I saw you were looking at ${plan} in ${where}. Want me to get you on this week's route?`;
   const phone = String(r.phone ?? '').replace(/\D/g, '');
+  // THE TICK IS WHAT AUTHORISES A TEXT (migration 062). A number typed on the details screen
+  // is a booking contact, not consent to SMS; without the separate tick the admin gets no link.
+  const mayText = r.sms_consent === true && phone.length >= 10;
   return {
     id: r.id, postal_code: r.postal_code, step: r.step, price_cents_seen: r.price_cents_seen,
     name: r.name, phone: r.phone, email: r.email, area: where, plan: r.package_name,
-    started_at: r.started_at, last_seen_at: r.last_seen_at,
-    // A blank href when there is no number, rather than an sms: link that opens an empty message.
-    sms_href: phone.length >= 10 ? `sms:+1${phone.slice(-10)}?&body=${encodeURIComponent(body)}` : null,
+    started_at: r.started_at, last_seen_at: r.last_seen_at, sms_consent: r.sms_consent === true,
+    // A blank href when there is no number or no consent, rather than an sms: link nobody agreed to.
+    sms_href: mayText ? `sms:+1${phone.slice(-10)}?&body=${encodeURIComponent(body)}` : null,
     sms_body: body,
   };
 }

@@ -58,7 +58,7 @@ export default function UnfinishedHour({ className = '' }: { className?: string 
                 </div>
                 {r.sms_href
                   ? <a href={r.sms_href} className="btn-primary btn-sm shrink-0">Text {String(r.name ?? '').split(' ')[0] || 'them'}</a>
-                  : <span className="text-sm text-ink-400">No number given</span>}
+                  : <span className="text-sm text-ink-400">{r.phone ? 'No SMS consent' : 'No number given'}</span>}
               </li>
             ))}
           </ul>

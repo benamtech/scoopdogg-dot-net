@@ -549,7 +549,10 @@ export default function BookingFlow(props: Props) {
   const detailsTrackedAt = useRef(0);
   useEffect(() => {
     if (step !== 'details') return;
-    const wait = Math.max(0, 800 - (Date.now() - detailsTrackedAt.current));
+    // 2.5s, not 0.8s: the track endpoint's budget is 120 calls/hour per IP, and a fast typist
+    // at 0.8s would spend most of it on one session. The submit handler still writes the final
+    // values immediately, so an abandoned form keeps whatever was typed before the last pause.
+    const wait = Math.max(0, 2500 - (Date.now() - detailsTrackedAt.current));
     const t = setTimeout(() => {
       detailsTrackedAt.current = Date.now();
       track('details', {
