@@ -39,6 +39,17 @@
   ],
   "redirects": [
     {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.scoopdogg.net"
+        }
+      ],
+      "destination": "https://scoopdogg.net/",
+      "permanent": true
+    },
+    {
       "source": "/:path*",
       "has": [
         {
