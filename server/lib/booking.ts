@@ -32,12 +32,12 @@ import { recordConsent } from './consent.js';
 import { openSessionForCustomer } from './customer-auth.js';
 import { quoteBooking, quoteOneTime, startDates, formatCents, weekdayName, catchUpFor, planNames } from '../../src/shared/pricing.js';
 import { graphOf, refusedTogether } from '../../src/shared/service-graph.js';
-import { attributionMetadata, gaClientId } from '../../src/shared/attribution.js';
+import { attributionMetadata, gaClientId, gaSessionId } from '../../src/shared/attribution.js';
 import { safeError, type ApiResponse } from './http.js';
 
 // Re-exported for callers that already import this module: the webhook and the tests both read
-// the same two functions, and there is one author of the metadata shape (src/shared/attribution.ts).
-export { attributionMetadata, gaClientId };
+// the same functions, and there is one author of the metadata shape (src/shared/attribution.ts).
+export { attributionMetadata, gaClientId, gaSessionId };
 
 export type BookingInput = {
   address: string;
@@ -67,6 +67,8 @@ export type BookingInput = {
   entry?: string | null;
   /** GA4's client id from `_ga`, so the webhook can send a purchase to the right property. */
   ga_client_id?: string | null;
+  /** GA4's session id from `_ga_<container>`, so the purchase lands in the right visit. */
+  ga_session_id?: string | null;
   idempotency_key: string;
   /**
    * The renewal sentence the customer actually read, sent back as a witness. The server
@@ -121,6 +123,7 @@ export function parseInput(body: Record<string, unknown>): BookingInput {
     source: str(body.source, 120),
     entry: str(body.entry, 200) || null,
     ga_client_id: gaClientId(body.ga_client_id),
+    ga_session_id: gaSessionId(body.ga_session_id),
     idempotency_key: str(body.idempotency_key, 80),
     consent_text: body.consent_text == null ? null : str(body.consent_text, 1000),
   };
@@ -261,6 +264,7 @@ export async function createBooking(input: BookingInput, base: string) {
     entry: input.entry,
     area_slug: input.city || (typeof funnel?.area_slug === 'string' ? funnel.area_slug : null),
     ga_client_id: input.ga_client_id,
+    ga_session_id: input.ga_session_id,
   });
 
   /**

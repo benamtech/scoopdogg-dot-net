@@ -7,12 +7,12 @@
 // imports the pure module so Node's type-stripper never has to load the DB pool or Stripe.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attributionMetadata, gaClientId } from '../src/shared/attribution.ts';
+import { attributionMetadata, gaClientId, gaSessionId } from '../src/shared/attribution.ts';
 
-test('attributionMetadata keeps all four fields', () => {
+test('attributionMetadata keeps all five fields', () => {
   assert.deepEqual(
-    attributionMetadata({ source: 'gbp-book', entry: '/areas/ventura', area_slug: 'ventura', ga_client_id: '123456789.1699999999' }),
-    { source: 'gbp-book', entry: '/areas/ventura', area_slug: 'ventura', ga_client_id: '123456789.1699999999' },
+    attributionMetadata({ source: 'gbp-book', entry: '/areas/ventura', area_slug: 'ventura', ga_client_id: '123456789.1699999999', ga_session_id: '1699999999' }),
+    { source: 'gbp-book', entry: '/areas/ventura', area_slug: 'ventura', ga_client_id: '123456789.1699999999', ga_session_id: '1699999999' },
   );
 });
 
@@ -30,6 +30,14 @@ test('attributionMetadata emits flat, trimmed strings Stripe accepts', () => {
     assert.equal(typeof value, 'string');
     assert.ok(value.length > 0 && value.length <= 500, `${key} is not a Stripe-safe value`);
     assert.equal(value, value.trim());
+  }
+});
+
+test('gaSessionId accepts a GA4 session id and rejects the cookie wrapper', () => {
+  assert.equal(gaSessionId('1699999999'), '1699999999');
+  assert.equal(gaSessionId(' 42 '), '42');
+  for (const bad of ['GS1.1.1699999999.1', 'GA1.1.1.2', '/book', '', null, undefined, 42, '123456789012345678901']) {
+    assert.equal(gaSessionId(bad), null, `accepted ${String(bad)}`);
   }
 });
 

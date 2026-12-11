@@ -40,7 +40,7 @@ import { bookableServices, formatCents, tierPrice, weeklyCents, planNames, LAST_
 import { bookingOf, settle, offerRows as offerRowsOf, lastCleanedAsked as asksLastCleaned, repeatsChosen, toggledTier, toggledPlan, toggledFollow, catchUpIsRequired, ONE_VISIT_TOO, type Selection, type Policy } from '../../shared/booking-derive';
 import { createBookingMachine, stepOf, signature, type Ev } from '../../shared/booking-machine';
 import { renewalTerms } from '../../shared/consent';
-import { gaClientId, gaLead } from '../../lib/ga';
+import { gaClientId, gaLead, gaSessionId } from '../../lib/ga';
 
 type Area = { slug: string; name: string; market: string; bookable: boolean };
 type ServiceInfo = { slug: string; name: string; what_includes: string[]; kind: string; related_slugs: string[] };
@@ -592,6 +592,7 @@ export default function BookingFlow(props: Props) {
           source: sessionSource(),
           entry: entryPage(),
           ga_client_id: gaClientId(),
+          ga_session_id: gaSessionId(),
           // The key names the selection too: a customer who backs out of Stripe, changes what they
           // want and pays again must get a new checkout, not the old session at the old price.
           idempotency_key: `${idem.current}:${[pkg?.id, tierId, ...extraTierIds, ...withPackageIds, lane, startDate, name, email, phone, address, zip, gate, notes, lastCleaned].join('|').replace(/-/g, '').split('').reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7).toString(36)}`,

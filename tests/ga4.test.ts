@@ -22,21 +22,28 @@ function setEnv(id: string | undefined, secret: string | undefined) {
 afterEach(() => setEnv(ORIGINAL.id, ORIGINAL.secret));
 
 const input = {
-  clientId: 'GA1.1.123.456',
+  clientId: '123.456',
   transactionId: 'live:pi_123',
   valueCents: 1234,
   currency: 'usd',
+  sessionId: '1699999999',
 };
 
-test('the event carries the transaction, the money in units, and an uppercase currency', () => {
+test('the event carries the transaction, the money in units, the currency and the session', () => {
   const body = purchaseEvent(input);
-  assert.equal(body.client_id, 'GA1.1.123.456');
+  assert.equal(body.client_id, '123.456');
   assert.equal(body.events.length, 1);
   assert.equal(body.events[0].name, 'purchase');
   assert.equal(body.events[0].params.transaction_id, 'live:pi_123');
   assert.equal(body.events[0].params.value, 12.34);
   assert.equal(body.events[0].params.currency, 'USD');
   assert.equal(body.events[0].params.engagement_time_msec, 1);
+  assert.equal(body.events[0].params.session_id, '1699999999');
+});
+
+test('no session id is omitted rather than sent empty', () => {
+  const body = purchaseEvent({ ...input, sessionId: null });
+  assert.equal('session_id' in body.events[0].params, false);
 });
 
 test('without the two credentials nothing is fetched and the answer is false', async () => {

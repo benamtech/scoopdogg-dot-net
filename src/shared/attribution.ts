@@ -16,6 +16,12 @@ export function gaClientId(raw: unknown): string | null {
   return /^\d{1,20}\.\d{1,20}$/.test(v) ? v : null;
 }
 
+/** A GA4 session id is one run of digits, from the `_ga_<container>` cookie. */
+export function gaSessionId(raw: unknown): string | null {
+  const v = typeof raw === 'string' ? raw.trim() : '';
+  return /^\d{1,20}$/.test(v) ? v : null;
+}
+
 /**
  * The attribution fields that ride on every Checkout's metadata, so the webhook can tell where
  * a booking came from without reading the browser again.
@@ -29,9 +35,10 @@ export function attributionMetadata(a: {
   entry?: string | null;
   area_slug?: string | null;
   ga_client_id?: string | null;
+  ga_session_id?: string | null;
 }): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const key of ['source', 'entry', 'area_slug', 'ga_client_id'] as const) {
+  for (const key of ['source', 'entry', 'area_slug', 'ga_client_id', 'ga_session_id'] as const) {
     const raw = a[key];
     const v = typeof raw === 'string' ? raw.trim().slice(0, 500) : '';
     if (v) out[key] = v;

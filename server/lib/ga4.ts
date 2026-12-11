@@ -15,6 +15,8 @@ export type PurchaseInput = {
   transactionId: string | null | undefined;
   valueCents: number;
   currency?: string | null;
+  /** The GA4 visit the purchase belongs to (`_ga_<container>`), or null. */
+  sessionId?: string | null;
 };
 
 export type PurchaseEvent = {
@@ -26,6 +28,7 @@ export type PurchaseEvent = {
       value: number;
       currency: string;
       engagement_time_msec: number;
+      session_id?: string;
     };
   }>;
 };
@@ -42,6 +45,9 @@ export function purchaseEvent(input: PurchaseInput): PurchaseEvent {
         value: input.valueCents / 100,
         currency: String(input.currency || 'usd').toUpperCase(),
         engagement_time_msec: 1,
+        // Without this the purchase lands under "(not set)" for session and source, even though
+        // the client id is right. Omitted when the cookie was absent rather than sent as ''.
+        ...(input.sessionId ? { session_id: String(input.sessionId) } : {}),
       },
     }],
   };

@@ -81,6 +81,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         try {
           await recordPurchase(paymentKey, {
             clientId: meta.ga_client_id,
+            sessionId: meta.ga_session_id ?? null,
             transactionId: paymentKey,
             valueCents: Number(obj.amount_total),
             currency: String(obj.currency ?? 'usd').toUpperCase(),
@@ -105,15 +106,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const key = `${mode}:${String(obj.id)}`;
         try {
           const inv = obj as unknown as Stripe.Invoice;
-          let clientId: string | null = inv.parent?.subscription_details?.metadata?.ga_client_id ?? null;
-          if (!clientId && r.subscriptionId) {
+          const subMeta = inv.parent?.subscription_details?.metadata;
+          let clientId: string | null = subMeta?.ga_client_id ?? null;
+          let sessionId: string | null = subMeta?.ga_session_id ?? null;
+          if ((!clientId || !sessionId) && r.subscriptionId) {
             const { rows } = await db().query(
-              `select booking_answers->'attribution'->>'ga_client_id' as ga from subscriptions where id = $1`, [r.subscriptionId]);
-            clientId = (rows[0]?.ga as string | null | undefined) ?? null;
+              `select booking_answers->'attribution'->>'ga_client_id' as ga,
+                      booking_answers->'attribution'->>'ga_session_id' as gs
+                 from subscriptions where id = $1`, [r.subscriptionId]);
+            clientId = clientId ?? (rows[0]?.ga as string | null | undefined) ?? null;
+            sessionId = sessionId ?? (rows[0]?.gs as string | null | undefined) ?? null;
           }
           if (clientId) {
             await recordPurchase(key, {
-              clientId, transactionId: key, valueCents: Number(obj.amount_paid),
+              clientId, sessionId, transactionId: key, valueCents: Number(obj.amount_paid),
               currency: String(obj.currency ?? 'usd').toUpperCase(),
             });
           }
