@@ -1,0 +1,35 @@
+{
+  "_": "Old-site URLs that still earn Google impressions; the gate proves each one still redirects in a single hop to a page that exists.",
+  "measured": "2026-12-11",
+  "source": "GSC page export, data/baseline/gsc_page.jsonl in the 2026-12-11 SCOOPDOGG-SEARCH plan folder",
+  "redirects": [
+    {
+      "source": "/menu",
+      "destination": "/",
+      "impressions": 4204,
+      "clicks": 14,
+      "note": "/ owns the generic cleanup cluster this URL ranked for, so the home page is the closest true answer."
+    },
+    {
+      "source": "/weekly-service-pricing",
+      "destination": "/services/weekly-pooper-scooper-service",
+      "impressions": 612,
+      "clicks": 1,
+      "note": "It carried cost queries; the weekly plan page is the exact equivalent and states the price."
+    },
+    {
+      "source": "/home",
+      "destination": "/",
+      "impressions": 56,
+      "clicks": 0,
+      "note": "/ owns the generic cleanup cluster this URL ranked for, so the home page is the closest true answer."
+    },
+    {
+      "source": "/terms-and-conditions",
+      "destination": "/privacy",
+      "impressions": 257,
+      "clicks": 2,
+      "note": "No terms page is published; /privacy is the only legal page, so it is the only honest destination."
+    }
+  ]
+}

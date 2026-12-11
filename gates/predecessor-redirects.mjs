@@ -30,15 +30,31 @@
  * they should. R8 A1: doorway abuse is defined by funnelling, not by volume. A page family
  * nobody can write honestly is a page family that should be a redirect.
  *
- * TWO CHECKS:
+ * WHAT WAS MEASURED, 2026-12-11, in Search Console (page export,
+ * data/baseline/gsc_page.jsonl in the 2026-12-11 SCOOPDOGG-SEARCH plan folder):
+ *
+ *   Four old-site URLs still collect impressions and were 404ing: /menu 4,204 impressions,
+ *   /weekly-service-pricing 612, /terms-and-conditions 257 and /home 56 — 5,129 impressions and
+ *   17 clicks in the window. They are absent from the predecessor route table because the Bolt
+ *   SPA never listed them, so checks 1 and 2 could not see them. `gates/legacy-redirects.json`
+ *   names them by hand and check 3 holds them to the same standard.
+ *
+ * THREE CHECKS:
  *
  *   1. RESOLVES. Every predecessor path, after redirects, names a page that exists in dist/.
  *   2. KEEPS THE CITY. A source containing /areas/<city>/ must resolve to a destination that
  *      still contains <city>. This is the check that was missing, and the one that fired.
+ *   3. ONE HOP. Every source in gates/legacy-redirects.json has a permanent rule to exactly the
+ *      recorded destination, and resolving the source lands there in exactly one hop. One hop
+ *      because each of these four URLs has one honest target: a chain means the first rule sends
+ *      the visitor somewhere we did not record, and every extra hop is a round trip Googlebot
+ *      charges against crawl budget before it reaches the page.
  *
  * NEGATIVE CONTROLS: a planted rule pointing at a page that does not exist must trip check 1, a
- * planted rule that drops the city must trip check 2, and the pattern compiler must be shown to
- * match something — a compiler that matched nothing would pass every check above in silence.
+ * planted rule that drops the city must trip check 2, the pattern compiler must be shown to
+ * match something, and a planted two-hop chain must trip check 3 — with the one-hop detector
+ * first shown to accept the real rule, so the control proves the detector runs rather than
+ * skipping. A compiler or detector that matched nothing would pass every check in silence.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -68,8 +84,13 @@ function compile(source) {
   return { re: new RegExp(`^${re}$`), names };
 }
 
-/** Resolve a path through an ordered rule list, following at most `hops` redirects. */
-function resolve(p, rules, hops = 5) {
+/**
+ * Resolve a path through an ordered rule list, following at most `hops` redirects, and report
+ * how many it actually took. `hops` is what check 3 watches: a destination reached in two moves
+ * means the first move sent the visitor somewhere the manifest did not record.
+ */
+function resolveWithHops(p, rules, hops = 5) {
+  let used = 0;
   for (let i = 0; i < hops; i++) {
     let moved = false;
     for (const r of rules) {
@@ -79,11 +100,22 @@ function resolve(p, rules, hops = 5) {
       if (!m) continue;
       let dest = r.destination;
       names.forEach((n, k) => { dest = dest.replaceAll(`:${n}*`, m[k + 1] ?? '').replaceAll(`:${n}`, m[k + 1] ?? ''); });
-      p = dest; moved = true; break;
+      p = dest; moved = true; used++; break;
     }
-    if (!moved) return p;
+    if (!moved) break;
   }
-  return p;
+  return { dest: p, hops: used };
+}
+
+/** The destination only; checks 1 and 2 do not care how many hops it took. */
+function resolve(p, rules, hops = 5) {
+  return resolveWithHops(p, rules, hops).dest;
+}
+
+/** Does this manifest entry reach its recorded destination in exactly one hop? */
+function landsInOneHop(entry, ruleList) {
+  const { dest, hops } = resolveWithHops(entry.source, ruleList);
+  return dest === entry.destination && hops === 1;
 }
 
 /** Does this path name a page in dist/? cleanUrls is on, so /a/b is dist/a/b/index.html. */
@@ -98,6 +130,7 @@ function exists(p) {
 const vercel = JSON.parse(readFileSync('vercel.json', 'utf8'));
 const rules = vercel.redirects ?? [];
 const pre = JSON.parse(readFileSync('gates/predecessor-routes.json', 'utf8'));
+const legacy = JSON.parse(readFileSync('gates/legacy-redirects.json', 'utf8'));
 
 // Admin routes are deliberately not public pages; the predecessor table lists them because the
 // old SPA routed them client-side. They are excluded by name rather than by pattern so that a
@@ -135,6 +168,27 @@ const paths = [...pre.staticRoutes, ...pre.sitemapPaths, ...pre.redirectSources]
                    : ok('a redirect keeps the city', `${withCity} city URLs, all land on their own city page`);
 }
 
+// ---- 3. every legacy URL lands on its recorded destination in one hop ---------------------
+{
+  const entries = legacy.redirects ?? [];
+  const bad = [];
+  for (const e of entries) {
+    // The rule must exist, be permanent, and name the recorded destination. `resolveWithHops`
+    // below then proves it is the rule that actually wins at request time.
+    const rule = rules.find((r) => !r.has && r.permanent === true
+      && r.destination === e.destination
+      && compile(r.source).re.test(e.source));
+    if (!rule) bad.push(`${e.source} has no permanent rule to ${e.destination}`);
+    else if (!landsInOneHop(e, rules)) {
+      const { dest, hops } = resolveWithHops(e.source, rules);
+      bad.push(`${e.source} -> ${dest} in ${hops} hops, expected ${e.destination} in 1`);
+    } else if (!exists(e.destination)) bad.push(`${e.source} -> ${e.destination} is not in dist`);
+  }
+  if (!entries.length) no('every legacy URL redirects in one hop', 'the manifest is empty — the check ran on nothing');
+  else bad.length ? no('every legacy URL redirects in one hop', `${bad.length} of ${entries.length}: ${bad.slice(0, 3).join('; ')}`)
+                  : ok('every legacy URL redirects in one hop', `${entries.length} URLs, each one hop to a page that exists`);
+}
+
 // ---- negative controls ---------------------------------------------------------------------
 {
   const cityRule = rules.find((r) => /\/areas\/:city/.test(r.source) && /:service/.test(r.source));
@@ -159,6 +213,30 @@ const paths = [...pre.staticRoutes, ...pre.sitemapPaths, ...pre.redirectSources]
     exists(resolve(one, nowhere))
       ? no('negative control: a destination missing from dist is caught', 'DETECTOR BLIND')
       : ok('negative control: a destination missing from dist is caught');
+  }
+}
+
+// ---- negative controls for check 3 ---------------------------------------------------------
+{
+  const menu = (legacy.redirects ?? []).find((e) => e.source === '/menu');
+  const home = (legacy.redirects ?? []).find((e) => e.source === '/home');
+  if (!menu || !home) no('negative control: the one-hop detector accepts the real rule', 'manifest has no /menu or /home entry');
+  else {
+    // (a) the detector says yes to a real entry. Without this the chain below would pass whether
+    //     or not the detector ever ran.
+    landsInOneHop(menu, rules)
+      ? ok('negative control: the one-hop detector accepts the real rule', '/menu -> / in 1 hop')
+      : no('negative control: the one-hop detector accepts the real rule', 'DETECTOR BLIND — /menu does not land in one hop');
+
+    // (b) the failure check 3 exists to catch: source -> a URL that is itself a redirect. Both
+    //     destinations are correct, so only the hop count can reject it.
+    const chained = [
+      { source: '/menu', destination: '/home', permanent: true },
+      { source: '/home', destination: '/', permanent: true },
+    ];
+    landsInOneHop(menu, chained)
+      ? no('negative control: a two-hop chain is caught', 'DETECTOR BLIND — /menu -> /home -> / passed')
+      : ok('negative control: a two-hop chain is caught', '/menu -> /home -> / fails on 2 hops');
   }
 }
 

@@ -30,6 +30,9 @@ export type CatalogService = Service & {
   who_its_for: string;
   faqs: Faq[];
   related_slugs: string[];
+  /** The row's own save time, for the sitemap's lastmod (src/lib/lastmod.ts). Optional because a
+   *  stale content/catalog.json pulled before the column shipped still has to typecheck. */
+  updated_at?: string | null;
 };
 
 export type Area = {
@@ -50,6 +53,9 @@ export type Area = {
   local_context: string | null;
   faqs: Faq[];
   sort_order: number;
+  /** The row's own save time, for the sitemap's lastmod (src/lib/lastmod.ts). Optional because a
+   *  stale content/catalog.json pulled before the column shipped still has to typecheck. */
+  updated_at?: string | null;
 };
 
 export type Review = {

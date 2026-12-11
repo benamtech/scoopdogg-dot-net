@@ -45,6 +45,9 @@ export default defineConfig({
     tailwind({ applyBaseStyles: false }),
   ],
   vite: {
+    // Static pages have no row to date them, so they get the deploy date: the day this bundle was
+    // built, not the day a request rendered it (which would change every render).
+    define: { __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)) },
     resolve: {
       alias: {
         // His components import react-router-dom. Astro does real navigation, so the

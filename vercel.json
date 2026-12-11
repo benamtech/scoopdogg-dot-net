@@ -39,6 +39,17 @@
   ],
   "redirects": [
     {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.scoopdogg.net"
+        }
+      ],
+      "destination": "https://scoopdogg.net/",
+      "permanent": true
+    },
+    {
       "source": "/:path*",
       "has": [
         {
@@ -62,6 +73,26 @@
     {
       "source": "/areas/westlake",
       "destination": "/areas/westlake-village",
+      "permanent": true
+    },
+    {
+      "source": "/menu",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/weekly-service-pricing",
+      "destination": "/services/weekly-pooper-scooper-service",
+      "permanent": true
+    },
+    {
+      "source": "/home",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/terms-and-conditions",
+      "destination": "/privacy",
       "permanent": true
     },
     {
