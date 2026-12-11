@@ -16,12 +16,29 @@ import { formatCents } from '../src/shared/pricing.js';
 import { CARD_EVENTS, handleCardEvent, markDefaultCard } from '../server/lib/cards.js';
 import { claimEvent, handleInvoicePaid } from '../server/lib/renewals.js';
 import { confirmQuotePayment } from '../server/lib/quotes.js';
+import { sendPurchase, type PurchaseInput } from '../server/lib/ga4.js';
 import { sendJson, safeError, type ApiRequest, type ApiResponse } from '../server/lib/http.js';
 
 async function rawBody(req: ApiRequest): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
   return Buffer.concat(chunks);
+}
+
+/**
+ * Send one purchase to GA4 at most once per Stripe payment key.
+ *
+ * The insert is the claim: a retry of the same payment finds the row and sends nothing. The row
+ * is not a receipt, though — if the send did not happen it is removed so the retry can try again.
+ * Throws only if the database itself fails; the caller wraps this so GA4 can never cost a 2xx.
+ */
+async function recordPurchase(key: string, input: PurchaseInput): Promise<boolean> {
+  const { rowCount } = await db().query(
+    `insert into ga4_purchases (payment_key) values ($1) on conflict do nothing`, [key]);
+  if (!rowCount) return false;
+  const sent = await sendPurchase(input);
+  if (!sent) await db().query(`delete from ga4_purchases where payment_key = $1`, [key]);
+  return sent;
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -53,6 +70,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       if (meta?.quote_id) {
         await confirmQuotePayment(db(), String(obj.id), { mode, base: process.env.PUBLIC_SITE_URL ?? 'https://scoopdogg.net' });
       }
+      // THE PURCHASE GA4 NEVER SAW. The tag fires from the page, and the page is gone by the time
+      // a delayed payment lands. `ga_client_id` is on the Checkout metadata from the booking; the
+      // payment key is the same value on both sides of a retry.
+      if (obj.payment_status === 'paid' && Number(obj.amount_total) > 0 && meta?.ga_client_id) {
+        const paymentKey = `${mode}:${String(obj.payment_intent ?? obj.id)}`;
+        try {
+          await recordPurchase(paymentKey, {
+            clientId: meta.ga_client_id,
+            transactionId: paymentKey,
+            valueCents: Number(obj.amount_total),
+            currency: String(obj.currency ?? 'usd').toUpperCase(),
+          });
+        } catch (e) { safeError('webhook:ga4-purchase', e); }
+      }
     }
     if (event.type === 'invoice.paid') {
       // A renewal writes its invoice AND its payment, with the fee Stripe actually took.
@@ -60,9 +91,30 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       console.log(`[stripe-webhook] invoice.paid -> ${r.recorded ? `recorded, fee ${r.feeCents}` : `skipped: ${r.reason}`}`);
       // Every payment reaches the owner's inbox, not only the first one.
       if (r.recorded && r.subscriptionId && mode === 'live') {
-        const paid = formatCents(Number((obj as { amount_paid?: number }).amount_paid ?? 0));
+        const paid = formatCents(Number(obj.amount_paid ?? 0));
         await tellOwner(r.subscriptionId, 'owner_payment', (name, job) => `${paid} paid: ${name} — ${job}`, `Monthly payment received: ${paid}.`)
           .catch((e) => safeError('webhook:owner-paid', e));
+      }
+      // A RENEWAL HAS NO BROWSER. The invoice is paid days after the session that started it, so
+      // the tag cannot report it. The client id rode in on the subscription's own metadata; the
+      // booking's attribution answers hold it for subscriptions made before that was set.
+      if (r.recorded && Number(obj.amount_paid) > 0) {
+        const key = `${mode}:${String(obj.id)}`;
+        try {
+          const inv = obj as unknown as Stripe.Invoice;
+          let clientId: string | null = inv.parent?.subscription_details?.metadata?.ga_client_id ?? null;
+          if (!clientId && r.subscriptionId) {
+            const { rows } = await db().query(
+              `select booking_answers->'attribution'->>'ga_client_id' as ga from subscriptions where id = $1`, [r.subscriptionId]);
+            clientId = (rows[0]?.ga as string | null | undefined) ?? null;
+          }
+          if (clientId) {
+            await recordPurchase(key, {
+              clientId, transactionId: key, valueCents: Number(obj.amount_paid),
+              currency: String(obj.currency ?? 'usd').toUpperCase(),
+            });
+          }
+        } catch (e) { safeError('webhook:ga4-purchase', e); }
       }
     }
     if (event.type === 'invoice.payment_failed') {

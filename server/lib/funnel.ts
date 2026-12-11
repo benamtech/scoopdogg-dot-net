@@ -18,8 +18,13 @@
  * whole of the analytics on this site: no cookie, no device id, no third-party script, no consent
  * banner, because there is nothing here that is not this business's own record of its own funnel.
  */
-import { db } from './db.js';
-import { appendEvent } from './events.js';
+// `.ts` RATHER THAN `.js`, because `tests/funnel-steps.test.ts` imports this module under Node's
+// own type-stripper, which resolves the literal specifier and will not rewrite `.js` to `.ts`.
+// `rewriteRelativeImportExtensions` in tsconfig.json turns these back into `.js` for the emitted
+// serverless JS, and `gates/_compile.mjs` passes the same flag. This is the convention `src/shared`
+// already follows for exactly the same reason.
+import { db } from './db.ts';
+import { appendEvent } from './events.ts';
 
 export type Queryable = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -68,8 +73,71 @@ const EVENT_FOR: Record<string, string> = {
   price: 'booking.priced',         // a number was on screen
   lane: 'booking.lane_chosen',     // prepay or pay-after
   onetime: 'onetime.scheduled',    // a one-time job picked a date
+  day: 'booking.day_seen',         // the route day was offered
+  details: 'booking.details_seen', // name, email, phone, and the one-follow-up tick
+  review: 'booking.review_seen',   // the last screen before the card
   texted: 'lead.texted',           // Josue tapped the SMS link in the admin
+  // `consent.recorded` IS DELIBERATELY ABSENT: it is a step the row's `step` column records (a
+  // tick on the details screen means they were there), but it is not a screen of the funnel and
+  // an event nobody reads is a row in a table that grows without telling anybody anything.
 };
+
+/**
+ * THE FUNNEL'S ORDER, IN ONE PLACE (2026-12-11). `step` on `funnel_sessions` is the FURTHEST step
+ * a session reached, not the last one written. A customer who walks back from the price screen to
+ * change their ZIP has not un-started, and a board that reads `step = 'zip'` after a price was on
+ * screen undercounts the funnel by exactly the people who are still shopping.
+ *
+ * The rank is the column's meaning, so every writer compares by it. `track()` hands these keys to
+ * Postgres as an array and uses `array_position`, which means the order is stated once here rather
+ * than twice - a copy in SQL and a copy in the helper would drift the day a step is inserted.
+ *
+ * `consent.recorded` ranks last because the tick is on the details screen, and a session that has
+ * reached it has necessarily seen the details. It stays in the rank without an event (above).
+ */
+export const STEP_RANK = {
+  zip: 1,
+  price: 2,
+  lane: 3,
+  onetime: 4,
+  day: 5,
+  details: 6,
+  review: 7,
+  'consent.recorded': 8,
+} as const;
+
+export type FunnelStep = keyof typeof STEP_RANK;
+
+/** `STEP_RANK`'s keys in rank order: the array `track()` passes to `array_position`. */
+const STEP_ORDER: string[] = Object.keys(STEP_RANK);
+
+/**
+ * The steps whose event payload carries what the price screen showed: how long the yard had gone
+ * without a clean, and the catch-up surcharge the quote added for it. The growth board reads these
+ * to tell "they left over the money" from "they left over the day".
+ */
+const SCREEN_PAYLOAD_STEPS: Record<string, true> = { price: true, day: true, details: true, review: true };
+
+/** How far down the funnel a step is; 0 for nothing at all and for anything we do not know. */
+function stepRank(step: unknown): number {
+  const s = typeof step === 'string' ? step.trim() : '';
+  return Object.prototype.hasOwnProperty.call(STEP_RANK, s) ? STEP_RANK[s as FunnelStep] : 0;
+}
+
+/**
+ * Which of two steps is further down the funnel. Pure, and the same rule the SQL enforces: a
+ * higher rank wins, a tie keeps what the row already had, and a step this file does not know
+ * ranks 0 so it can never displace a real one (a `shadow.*` note or the admin's `texted`).
+ */
+export function furthestStep(existing: unknown, incoming: unknown): string | null {
+  const clean = (v: unknown): string | null => {
+    const s = typeof v === 'string' ? v.trim() : '';
+    return s || null;
+  };
+  const kept = clean(existing);
+  const offered = clean(incoming);
+  return stepRank(offered) > stepRank(kept) ? offered : kept;
+}
 
 /** A visitor tapped the public phone number or text link. Recorded apart from the funnel. */
 export const CONTACT_EVENT_FOR: Record<string, string> = {
@@ -86,6 +154,12 @@ export type TrackInput = {
   service_slug?: string | null;
   package_id?: string | null;
   price_cents_seen?: number | null;
+  /** When the yard was last cleaned, as the customer answered it. Drives the catch-up surcharge. */
+  last_cleaned?: string | null;
+  /** The catch-up money the price screen added on top of the package, in cents. Never negative. */
+  surcharge_cents?: number | null;
+  /** The separate one-follow-up tick on the details screen. A yes, never taken back by an untick. */
+  sms_consent?: boolean | null;
   lane?: string | null;
   name?: string | null;
   email?: string | null;
@@ -179,9 +253,17 @@ export function normaliseEntry(raw: unknown): string | null {
 export async function track(input: TrackInput, q?: Queryable): Promise<{ recorded: boolean; event: string | null }> {
   const id = String(input.session_id ?? '');
   if (!UUID.test(id)) return { recorded: false, event: null };
-  const step = String(input.step ?? '');
+  const step = String(input.step ?? '').trim();
   const eventType = EVENT_FOR[step] ?? null;
   const source = normaliseSource(input.source, { trusted: input.trusted === true });
+  // A step the rank does not know is not a position on the funnel. It still writes its event, but
+  // it must not become the session's furthest step (`texted`, `shadow.*`).
+  const stepValue = stepRank(step) > 0 ? step : null;
+  const lastCleaned = input.last_cleaned == null
+    ? null : String(input.last_cleaned).trim().slice(0, 60) || null;
+  const surchargeRaw = input.surcharge_cents == null ? NaN : Number(input.surcharge_cents);
+  const surchargeCents = Number.isFinite(surchargeRaw) && surchargeRaw >= 0 ? Math.trunc(surchargeRaw) : null;
+  const smsConsent = typeof input.sms_consent === 'boolean' ? input.sms_consent : null;
 
   const run = async (client: Queryable) => {
     // A TAP ON THE PHONE OR TEXT LINK (Base.astro) is a contact, not a funnel session: it writes
@@ -213,10 +295,16 @@ export async function track(input: TrackInput, q?: Queryable): Promise<{ recorde
 
     // The row is upserted with COALESCE so a later step never erases what an earlier one learned:
     // the price seen at the price step must survive the customer walking back and forward.
+    //
+    // `step` IS THE EXCEPTION, because it is a POSITION rather than an answer: it is the FURTHEST
+    // step reached, so a ZIP re-entered after the price was on screen must not move the row back to
+    // the top of the funnel. Postgres gets the order as an array and compares with `array_position`;
+    // a step missing from that array (and NULL) ranks 0, so it can never displace a real one.
     await client.query(
       `insert into funnel_sessions (id, postal_code, area_slug, city_name, service_slug, package_id,
-                                    price_cents_seen, lane, step, name, email, phone, source)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+                                    price_cents_seen, lane, step, name, email, phone, source,
+                                    last_cleaned, surcharge_cents, sms_consent)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
        on conflict (id) do update set
          postal_code      = coalesce(excluded.postal_code, funnel_sessions.postal_code),
          area_slug        = coalesce(excluded.area_slug, funnel_sessions.area_slug),
@@ -225,7 +313,12 @@ export async function track(input: TrackInput, q?: Queryable): Promise<{ recorde
          package_id       = coalesce(excluded.package_id, funnel_sessions.package_id),
          price_cents_seen = coalesce(excluded.price_cents_seen, funnel_sessions.price_cents_seen),
          lane             = coalesce(excluded.lane, funnel_sessions.lane),
-         step             = coalesce(excluded.step, funnel_sessions.step),
+         step             = case
+                              when coalesce(array_position($17::text[], excluded.step), 0)
+                                 > coalesce(array_position($17::text[], funnel_sessions.step), 0)
+                              then excluded.step
+                              else funnel_sessions.step
+                            end,
          name             = coalesce(excluded.name, funnel_sessions.name),
          email            = coalesce(excluded.email, funnel_sessions.email),
          phone            = coalesce(excluded.phone, funnel_sessions.phone),
@@ -234,12 +327,19 @@ export async function track(input: TrackInput, q?: Queryable): Promise<{ recorde
          -- overwrite 'google.com' with 'scoopdogg.net' on the second click and turn every channel
          -- into direct traffic.
          source           = coalesce(funnel_sessions.source, excluded.source),
+         -- WHAT THE PRICE SCREEN SAID, for the same reason the price itself is coalesced: the
+         -- customer answering "a couple of weeks" then walking back must not erase the answer.
+         last_cleaned     = coalesce(excluded.last_cleaned, funnel_sessions.last_cleaned),
+         surcharge_cents  = coalesce(excluded.surcharge_cents, funnel_sessions.surcharge_cents),
+         -- CONSENT ONLY EVER GOES UP. A tick is a yes; an untick cannot take back a yes already
+         -- given, and the one follow-up it authorises (migration 062) is still owed.
+         sms_consent      = funnel_sessions.sms_consent or coalesce(excluded.sms_consent, false),
          last_seen_at     = now()`,
       [id, input.postal_code ?? null, input.area_slug ?? null, input.city_name ?? null,
        input.service_slug ?? null, input.package_id ?? null,
        Number.isFinite(Number(input.price_cents_seen)) ? Number(input.price_cents_seen) : null,
-       input.lane ?? null, step || null, input.name ?? null, input.email ?? null, input.phone ?? null,
-       source]);
+       input.lane ?? null, stepValue, input.name ?? null, input.email ?? null, input.phone ?? null,
+       source, lastCleaned, surchargeCents, smsConsent ?? false, STEP_ORDER]);
 
     let recorded = false;
     if (eventType) {
@@ -256,6 +356,13 @@ export async function track(input: TrackInput, q?: Queryable): Promise<{ recorde
             postal_code: input.postal_code ?? null, area: input.area_slug ?? null,
             package: input.package_id ?? null, price_cents: input.price_cents_seen ?? null,
             lane: input.lane ?? null,
+            ...(SCREEN_PAYLOAD_STEPS[step]
+              ? { last_cleaned: lastCleaned, surcharge_cents: surchargeCents }
+              : {}),
+            // THE TICK ITSELF, only where it is given. The address and phone that ride with it are
+            // for one follow-up about this booking, so they stay on the session row and out of the
+            // event log, which is read by more people than the booking is.
+            ...(step === 'details' ? { sms_consent: smsConsent } : {}),
             ...(step === 'zip' ? { entry: normaliseEntry(input.entry), control: normaliseEntry(input.control) } : {}),
           },
         });

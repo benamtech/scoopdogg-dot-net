@@ -298,7 +298,7 @@ export async function acceptInvite(token: string, base: string, consent: {
     lineItems,
     couponId: null,
     description: `Existing customer — ${formatCents(inv.price_cents)} a month, unchanged`,
-    metadata: { booking_id: inv.subscription_id, customer_id: inv.customer_id, invite_id: inv.id, source: 'invite' },
+    metadata: { booking_id: inv.subscription_id, customer_id: inv.customer_id, invite_id: inv.id, source: 'invite', entry: 'invite' },
     submitMessage: 'Same service, same price, same day. Cancel anytime from your account.',
     successUrl: `${base}/book/complete?session_id={CHECKOUT_SESSION_ID}&booking=${inv.subscription_id}`,
     cancelUrl: `${base}/invite?t=${encodeURIComponent(token)}`,

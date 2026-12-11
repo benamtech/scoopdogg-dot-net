@@ -146,7 +146,9 @@ const schema = jsonLd
 
     <!--
       GA4, loaded after the first interaction or when the browser is idle. Events queue in
-      dataLayer until it arrives, so nothing is lost - including booking_step and purchase.
+      dataLayer until it arrives, so nothing is lost - including generate_lead and the tap events.
+      The `purchase` is sent server-side from the Stripe webhook (server/lib/ga4.ts), because a
+      payment can land after the tab is gone.
 
       IT IS A SETTING NOW, and the reason is a measurement. The deferral above was added on
       2026-09-16 because the tag cost ~500ms of main-thread time; re-measured on 2026-09-19
@@ -218,6 +220,9 @@ const schema = jsonLd
           // what an advert brought from what a search result did. Only the marker's presence is
           // read; the click id itself is never stored.
           var q = new URLSearchParams(location.search);
+          // THE PROFILE'S OWN BOOK BUTTON. A Google Business Profile "Book" click arrives with an
+          // rwg_token on the landing URL; it names the channel outright, so it is checked first.
+          var rwg = q.get('rwg_token');
           var paid = q.get('gclid') || q.get('gbraid') || q.get('wbraid') ? 'google.com'
             : q.get('msclkid') ? 'bing.com'
             : /^(cpc|ppc|paid|paidsearch|paidsocial|paid_social|display)$/i.test(q.get('utm_medium') || '') ? (host || (q.get('utm_source') || 'ad').toLowerCase().replace(/[^a-z0-9.-]/g, ''))
@@ -226,10 +231,14 @@ const schema = jsonLd
           // flyer's QR code and a door hanger all arrive as google.com or as nothing; tagged
           // ?utm_source=gbp (or flyer, doorhanger, nextdoor) they arrive as themselves.
           var tagged = (q.get('utm_source') || '').toLowerCase().replace(/[^a-z0-9.-]/g, '').slice(0, 60);
-          if (paid) sessionStorage.setItem('sd_src', 'paid.' + paid);
+          if (rwg) sessionStorage.setItem('sd_src', 'gbp-book');
+          else if (paid) sessionStorage.setItem('sd_src', 'paid.' + paid);
           else if (tagged) sessionStorage.setItem('sd_src', tagged);
           else if (host && host !== location.hostname.replace(/^www\./, '')) sessionStorage.setItem('sd_src', host);
         }
+        // The landing page, once per tab. The source above is a channel; this is the page that
+        // channel opened, and it survives navigation the same way the referrer does not.
+        if (!sessionStorage.getItem('sd_entry')) sessionStorage.setItem('sd_entry', location.pathname);
       } catch (e) { /* measurement is never load-bearing */ }
 
       // A TAP ON THE PHONE NUMBER OR THE TEXT LINK IS A LEAD that left no row: the call happens

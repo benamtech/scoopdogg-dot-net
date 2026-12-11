@@ -57,6 +57,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           name: body.name ? String(body.name) : null,
           email: body.email ? String(body.email) : null,
           phone: body.phone ? String(body.phone) : null,
+          // The price screen's own facts: how long since the last clean (which moves the price)
+          // and the surcharge it produced. Kept as typed values so the funnel can sum them.
+          last_cleaned: body.last_cleaned ? String(body.last_cleaned) : null,
+          surcharge_cents: body.surcharge_cents != null ? Number(body.surcharge_cents) : null,
+          // A separate consent tick, never inferred from the phone number being present.
+          sms_consent: body.sms_consent != null ? Boolean(body.sms_consent) : null,
           /**
            * WHERE THEY CAME FROM (migration 033). Two inputs and neither is trusted by default:
            *
@@ -124,7 +130,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       // from where. The address and user-agent are read here, at the edge, and never from a
       // field the browser could set.
       const fp = requestFingerprint(req.headers as Record<string, string | undefined>);
-      const input = parseInput(body);
+      // A gate run is this client's customer only if the header says so; the body's own `source`
+      // is a referrer host the browser read, and a gate must not land as one.
+      const input = parseInput(String(req.headers['x-scoopdogg-verifier'] ?? '') === 'gate'
+        ? { ...body, source: 'gate' }
+        : body);
       const result = await createBooking(
         { ...input, consent_ip: fp.ip, consent_user_agent: fp.userAgent }, baseUrl(req));
       return sendJson(res, 200, result);

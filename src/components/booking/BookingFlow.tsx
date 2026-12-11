@@ -35,12 +35,12 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createActor, type Actor } from 'xstate';
-import { graphOf, relate } from '../../shared/service-graph';
+import { graphOf } from '../../shared/service-graph';
 import { bookableServices, formatCents, tierPrice, weeklyCents, planNames, LAST_CLEANED, CATCH_UP_SERVICE, type Catalog, type Tier } from '../../shared/pricing';
 import { bookingOf, settle, offerRows as offerRowsOf, lastCleanedAsked as asksLastCleaned, repeatsChosen, toggledTier, toggledPlan, toggledFollow, catchUpIsRequired, ONE_VISIT_TOO, type Selection, type Policy } from '../../shared/booking-derive';
 import { createBookingMachine, stepOf, signature, type Ev } from '../../shared/booking-machine';
 import { renewalTerms } from '../../shared/consent';
-import { gaLead } from '../../lib/ga';
+import { gaClientId, gaLead } from '../../lib/ga';
 
 type Area = { slug: string; name: string; market: string; bookable: boolean };
 type ServiceInfo = { slug: string; name: string; what_includes: string[]; kind: string; related_slugs: string[] };
@@ -176,6 +176,13 @@ export default function BookingFlow(props: Props) {
    * tab is a record of a click nobody can point to.
    */
   const [agreed, setAgreed] = useState(false);
+  /**
+   * SMS CONSENT, separate from the booking itself and deliberately not restored from
+   * sessionStorage: a consent recovered from an earlier tab is a record of a click nobody can
+   * point to. The email is used to confirm the booking and, if the booking is abandoned after a
+   * price, for one follow-up. The phone is texted only when this box is ticked.
+   */
+  const [smsConsent, setSmsConsent] = useState(false);
   const idem = useRef<string>('');
   const zipRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -196,6 +203,14 @@ export default function BookingFlow(props: Props) {
    * the referrer is usually this site's own previous page, and every channel would read direct.
    */
   const sessionSource = () => { try { return sessionStorage.getItem('sd_src') || null; } catch { return null; } };
+  /**
+   * The page the session landed on, written once by Base.astro (`sd_entry`). Falls back to the
+   * same-site page the booking island was opened from. This is the `entry` that travels into
+   * Checkout metadata, so a payment can be traced to the page that started it.
+   */
+  const entryPage = () => {
+    try { return sessionStorage.getItem('sd_entry') || cameFrom.current.entry || null; } catch { return cameFrom.current.entry; }
+  };
 
   // ---- the funnel's own measurement. Never blocks anything, never throws. ----
   const track = (stepName: string, extra: Record<string, unknown> = {}) => {
@@ -298,7 +313,7 @@ export default function BookingFlow(props: Props) {
     try {
       fetch('/api/booking/track', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ session_id: idem.current, step: stepName, source: sessionSource(), ...cameFrom.current, ...extra }),
+        body: JSON.stringify({ session_id: idem.current, step: stepName, source: sessionSource(), entry: entryPage(), control: cameFrom.current.control, ...extra }),
       }).catch(() => {});
     } catch { /* never load-bearing */ }
   };
@@ -391,6 +406,8 @@ export default function BookingFlow(props: Props) {
    * make every plan look like a different product. The discount is a discount ON this.
    */
   const priceSeen = b.priceSeenCents;
+  /** What the last-cleaned answer adds to the first visit, in cents, or null when it adds nothing. */
+  const surchargeCents = catchUp.kind === 'charge' ? catchUp.cents : null;
 
   /**
    * THE RENEWAL TERMS, from the same function the server writes into `consents.text_shown`.
@@ -496,8 +513,52 @@ export default function BookingFlow(props: Props) {
   // 100% - a funnel that cannot show a drop-off is not measuring one.
   useEffect(() => {
     if (step !== 'price' || priceSeen == null) return;
-    track('price', { price_cents_seen: priceSeen, package_id: pkg?.id ?? null, service_slug: service, lane: isOneTime ? 'onetime' : null });
-  }, [step, priceSeen]);
+    track('price', {
+      price_cents_seen: priceSeen, package_id: pkg?.id ?? null, service_slug: service,
+      lane: isOneTime ? 'onetime' : null,
+      last_cleaned: lastCleaned || null, surcharge_cents: surchargeCents,
+    });
+  }, [step, priceSeen, lastCleaned, surchargeCents]);
+
+  // DAY, DETAILS AND REVIEW ARE STEPS TOO (2026-12-11). Before this the row kept the last write,
+  // so a session that went price -> zip -> day read as `zip`, and a session that reached review
+  // was indistinguishable from one that stopped at details. The server now keeps the furthest
+  // step by rank; these three effects are what give it a day, a details and a review to keep.
+  useEffect(() => {
+    if (step !== 'day') return;
+    track('day', { price_cents_seen: priceSeen, package_id: pkg?.id ?? null, service_slug: service, lane: isOneTime ? 'onetime' : null });
+  }, [step]);
+
+  useEffect(() => {
+    if (step !== 'review') return;
+    track('review', {
+      price_cents_seen: priceSeen, package_id: pkg?.id ?? null, service_slug: service,
+      lane: isOneTime ? 'onetime' : lane, name: name || null, email: email || null, phone: phone || null,
+      sms_consent: smsConsent, last_cleaned: lastCleaned || null, surcharge_cents: surchargeCents,
+    });
+  }, [step]);
+
+  /**
+   * THE CONTACT TYPED ON DETAILS, SAVED BEFORE THEY BOOK. 34 of 37 priced sessions left no email
+   * or phone at all, so an abandoned booking could not get one follow-up. The effect fires as
+   * the details screen is reached and again at most once per 800ms while it is being typed;
+   * `track()` upserts the same row, and the `booking.details_seen` event is written once. The
+   * visible sentence under the fields says what they are used for, and SMS stays behind the
+   * separate consent tick.
+   */
+  const detailsTrackedAt = useRef(0);
+  useEffect(() => {
+    if (step !== 'details') return;
+    const wait = Math.max(0, 800 - (Date.now() - detailsTrackedAt.current));
+    const t = setTimeout(() => {
+      detailsTrackedAt.current = Date.now();
+      track('details', {
+        name: name || null, email: email || null, phone: phone || null, sms_consent: smsConsent,
+        last_cleaned: lastCleaned || null, surcharge_cents: surchargeCents,
+      });
+    }, wait);
+    return () => clearTimeout(t);
+  }, [step, name, email, phone, smsConsent]);
 
   // Lane B's first charge is the day after the first visit, and the customer is shown the DATE.
   // The offset is the setting the server uses, never a literal.
@@ -522,7 +583,12 @@ export default function BookingFlow(props: Props) {
           extra_tier_ids: extraTierIds, with_package_ids: withPackageIds, last_cleaned: b.lastCleaned,
           lane, session_id: idem.current,
           start_date: startDate, name, email, phone, gate_code: gate, access_notes: notes,
-          source: document.referrer ? new URL(document.referrer).pathname : '/book',
+          // WHERE THIS PAYMENT CAME FROM (2026-12-11). `source` is the referrer host or the
+          // reserved `gbp-book`; `entry` is the page the session landed on; `ga_client_id` joins
+          // the payment to its GA4 session. All three go into Checkout metadata server-side.
+          source: sessionSource(),
+          entry: entryPage(),
+          ga_client_id: gaClientId(),
           // The key names the selection too: a customer who backs out of Stripe, changes what they
           // want and pays again must get a new checkout, not the old session at the old price.
           idempotency_key: `${idem.current}:${[pkg?.id, tierId, ...extraTierIds, ...withPackageIds, lane, startDate, name, email, phone, address, zip, gate, notes, lastCleaned].join('|').replace(/-/g, '').split('').reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7).toString(36)}`,
@@ -970,7 +1036,14 @@ export default function BookingFlow(props: Props) {
           )}
 
           {step === 'details' && (
-            <form onSubmit={(e) => { e.preventDefault(); sh({ type: 'SUBMIT' }); go('review'); }}>
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              // The final values, written before the review screen so an abandoned review still
+              // has a contact. Same row, same event; `track()` dedupes the event and upserts.
+              track('details', { name: name || null, email: email || null, phone: phone || null, sms_consent: smsConsent, last_cleaned: lastCleaned || null, surcharge_cents: surchargeCents });
+              sh({ type: 'SUBMIT' });
+              go('review');
+            }}>
               <Heading sub="So we can confirm your booking and send your first-visit reminder.">Almost done</Heading>
               <div className="grid gap-5">
                 <div><label htmlFor="bk-name" className="field-label">Your name</label><input id="bk-name" className="field" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} /></div>
@@ -981,6 +1054,20 @@ export default function BookingFlow(props: Props) {
                   <div><label htmlFor="bk-email" className="field-label">Email</label><input id="bk-email" type="email" className="field" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
                   <div><label htmlFor="bk-phone" className="field-label">Mobile phone</label><input id="bk-phone" type="tel" className="field" autoComplete="tel" required minLength={10} value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
                 </div>
+                {/*
+                  WHAT THE CONTACT IS FOR, before it is typed. The email confirms the booking and,
+                  if the booking is abandoned after a price, is used for one follow-up. The phone
+                  is used for the booking; SMS marketing needs the separate tick below.
+                */}
+                <p className="text-sm text-ink-500" data-contact-use>
+                  We use your email and phone only to confirm this booking and send your first-visit
+                  reminder. If you leave before paying, we may email you once. We never sell them.
+                </p>
+                <label className="flex cursor-pointer items-start gap-3 text-base text-ink-700" data-sms-consent>
+                  <input type="checkbox" checked={smsConsent} onChange={(e) => setSmsConsent(e.target.checked)}
+                    className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded-sm border-line-strong text-forest-600 focus-visible:shadow-focus" />
+                  <span>Text me at this number about this booking. Optional — we will not text you otherwise.</span>
+                </label>
                 <details className="rounded-lg border border-line bg-paper p-4" data-optional-details>
                   <summary className="cursor-pointer text-base font-medium text-forest-800">Add a gate code or a note (optional)</summary>
                   <div className="mt-4 space-y-5">
