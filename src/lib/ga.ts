@@ -25,14 +25,14 @@ export function gaClientId(): string | null {
 }
 
 /**
- * The GA4 session id, from the `_ga_<container>` cookie (`GS1.<version>.<session_id>...`).
+ * The GA4 session id, from the `_ga_<container>` cookie (`GS1.<version>.<session_id>...` and the current `GS2.<version>.s<session_id>$...`).
  *
  * A purchase sent through the Measurement Protocol without it lands in GA4 as "(not set)"
  * for session and source. The client id says who; this says which visit.
  */
 export function gaSessionId(): string | null {
   try {
-    const m = document.cookie.match(/(?:^|;\s*)_ga_[A-Za-z0-9]+=GS\d+\.\d+\.(\d+)\./);
+    const m = document.cookie.match(/(?:^|;\s*)_ga_[A-Za-z0-9]+=GS\d+\.\d+\.s?(\d+)[.$]/);
     return m ? m[1] : null;
   } catch { return null; }
 }
