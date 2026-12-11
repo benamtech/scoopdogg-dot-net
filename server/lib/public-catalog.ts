@@ -68,7 +68,7 @@ export async function loadPublicSnapshot(q: Queryable = db()): Promise<PublicSna
   ]);
   const [services, retired, tiers, packages, offers, areas, reviews, postal, settings, demo] = await Promise.all([
     rows(`select slug, name, short_name, kind, price_basis, basis_label, pricing_note, sort_order,
-                 meta_title, meta_description, h1, intro, what_includes, who_its_for, faqs, related_slugs
+                 meta_title, meta_description, h1, intro, what_includes, who_its_for, faqs, related_slugs, updated_at
             from services where status = 'active' order by sort_order`),
     // A retired service's URL redirects to /services rather than answering 404 (migration 003:
     // "a retired service must keep resolving because old ... URLs still point at its slug").
@@ -82,7 +82,7 @@ export async function loadPublicSnapshot(q: Queryable = db()): Promise<PublicSna
     rows(`select id, name, description, kind, value, applies_to_slugs, requires_slugs, status
             from offers where status = 'active' order by name`),
     rows(`select slug, name, county, state, tier, bookable, market, market_label, neighborhoods, nearby_slugs,
-                 service_weekdays, meta_title, meta_description, intro, local_context, faqs, sort_order
+                 service_weekdays, meta_title, meta_description, intro, local_context, faqs, sort_order, updated_at
             from service_areas where status = 'active' order by sort_order`),
     rows(`select id, author_name, author_badge, quote, rating, source, source_url, reviewed_on, featured, sort_order
             from reviews order by sort_order`),

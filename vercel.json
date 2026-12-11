@@ -65,6 +65,26 @@
       "permanent": true
     },
     {
+      "source": "/menu",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/weekly-service-pricing",
+      "destination": "/services/weekly-pooper-scooper-service",
+      "permanent": true
+    },
+    {
+      "source": "/home",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/terms-and-conditions",
+      "destination": "/privacy",
+      "permanent": true
+    },
+    {
       "source": "/areas/:city(ventura|ojai|oak-view|oxnard|camarillo|santa-paula|thousand-oaks|newbury-park|moorpark|simi-valley|santa-barbara|westlake-village|malibu|fillmore|agoura-hills|carpinteria)/:service(weekly-pooper-scooper-service|one-time-dog-poop-cleanup|artificial-turf-deodorizing|yard-deep-clean|weekly-turf-maintenance|weekly-yard-maintenance|kitty-litter-exchange|dog-run-cleanups|cat-tree-cleaning|pressure-washing|kitty-litter-robot-cleaning)",
       "destination": "/areas/:city",
       "permanent": true

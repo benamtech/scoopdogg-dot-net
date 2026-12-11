@@ -77,7 +77,7 @@ try {
   const q = async (sql, params) => (await c.query(sql, params)).rows;
   // Sequential on purpose: one pg client runs one query at a time (pg 9 removes queueing).
   const services = await     q(`select slug, name, short_name, kind, price_basis, basis_label, pricing_note, sort_order,
-              meta_title, meta_description, h1, intro, what_includes, who_its_for, faqs, related_slugs
+              meta_title, meta_description, h1, intro, what_includes, who_its_for, faqs, related_slugs, updated_at
          from services where status = 'active' order by sort_order`);
   const tiers = await q(`select id, service_slug, label, min_qty, max_qty, price_cents, price_suffix, requires_quote,
               price_is_from, est_minutes, sort_order,
@@ -92,7 +92,7 @@ try {
   const offers = await q(`select id, name, description, kind, value, applies_to_slugs, requires_slugs, status
          from offers where status = 'active' order by name`);
   const areas = await q(`select slug, name, county, state, tier, bookable, market, market_label, neighborhoods, nearby_slugs,
-              service_weekdays, meta_title, meta_description, intro, local_context, faqs, sort_order
+              service_weekdays, meta_title, meta_description, intro, local_context, faqs, sort_order, updated_at
          from service_areas where status = 'active' order by sort_order`);
   const reviews = await q(`select id, author_name, author_badge, quote, rating, source, source_url, reviewed_on, featured, sort_order
          from reviews order by sort_order`);
