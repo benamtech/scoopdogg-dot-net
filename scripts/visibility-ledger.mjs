@@ -8,15 +8,16 @@
  * because a dashboard that fills a gap with a plausible number is worse than one with a hole —
  * the hole gets fixed.
  *
- * THREE OF R8's NINE LINES ARE NOT MEASURABLE AS SPECIFIED, measured 2026-09-26, and each says
+ * TWO OF R8's NINE LINES ARE NOT MEASURABLE AS SPECIFIED, measured 2026-09-26, and each says
  * so rather than being quietly dropped:
  *
- *   sitemap "newest <date>"  @astrojs/sitemap emits <lastmod> only when given a `lastmod` option
- *                            or a `serialize` function, and astro.config.mjs passes neither. The
- *                            built sitemap contains zero <lastmod> elements.
- *   indexnow                 There is no IndexNow key, no submission code and no receipt store
- *                            anywhere in the repo. Not "0 submitted" — not set up.
+ *   indexnow                 The submission code exists (scripts/indexnow.mjs, the key file route,
+ *                            2026-12-11), but INDEXNOW_KEY is not set and there is no receipt
+ *                            store, so this line says "not measurable", never "0 submitted".
  *   crawler access           Needs a live origin. Without --base there is nothing to ask.
+ *
+ * The sitemap's "newest <date>" left that list on 2026-12-11: every URL is now dated by its own
+ * row (src/lib/lastmod.ts), so the line reads the built sitemap instead of reporting a hole.
  *
  * IT IS A REPORT, NOT A GATE, with two exceptions R8 names as failures: an orphan page, and a
  * robots.txt that points somewhere the sitemap is not. Those exit non-zero. Everything else is
@@ -99,7 +100,7 @@ const sitemapExists = declaredPath ? existsSync(path.join(DIST, declaredPath)) :
 out.sitemap = {
   urls: locs.length,
   newest: lastmods.length ? lastmods.sort().at(-1) : null,
-  newest_unmeasurable: lastmods.length ? null : 'astro.config.mjs passes @astrojs/sitemap no lastmod or serialize option, so the built sitemap carries no <lastmod>',
+  newest_unmeasurable: lastmods.length ? null : 'the built sitemap carries no <lastmod>; src/lib/lastmod.ts emits one per URL, so the sitemap route did not render',
   robots_declares: declared,
   robots_points_at_a_real_file: sitemapExists,
 };
