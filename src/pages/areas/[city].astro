@@ -17,7 +17,7 @@ import Steps from '../../components/site/Steps.astro';
 import ReviewQuotes from '../../components/site/ReviewQuotes.astro';
 import Faq from '../../components/site/Faq.astro';
 import CloseCta from '../../components/site/CloseCta.astro';
-import { areas, areaBySlug, markets, services, headlinePrice, setting, headlineOffer } from '../../lib/catalog';
+import { areas, areaBySlug, markets, services, headlinePrice, setting, headlineOffer, postalCodes } from '../../lib/catalog';
 import { questions } from '../../lib/questions';
 import { articlesMentioning } from '../../lib/articles';
 import { weekdayName } from '../../shared/pricing';
@@ -32,13 +32,16 @@ const a = found;
 const market = markets().find((m) => m.market === a.market);
 const nearby = (a.nearby_slugs ?? []).map((n) => areaBySlug(n)).filter(Boolean) as typeof areas;
 const days = (a.service_weekdays ?? []).map(weekdayName);
+const zips = Object.entries(postalCodes).filter(([, slug]) => slug === a.slug).map(([zip]) => zip).sort();
+// The earliest start is a RULE, not a calendar date: public pages are CDN-cached until an admin
+// save (server/lib/site-cache.ts), so a date computed here would sit stale on the CDN.
 const startDays = setting<number>('schedule.new_customer_start_days', 3);
 const title = a.meta_title || `Dog Poop Cleanup in ${a.name}, CA | Scoop Dogg`;
 const description = a.meta_description || `Weekly dog poop cleanup in ${a.name}. Same day every week, first month half off, no contract.`;
 const steps = [
   { t: 'Enter your address', d: `We check it is on our ${a.name} route and show you the weekly price for your dogs.` },
   { t: days.length ? `Pick ${days.join(' or ')}` : 'Pick your day', d: days.length ? `We are in ${a.name} on ${days.join(' and ')}. Your day stays the same every week.` : `Choose from the days we run in ${a.name}. Your day stays the same every week.` },
-  { t: `Start in ${startDays} days`, d: 'Pay your first month online, then run your plan from your account: skip, pause or cancel in a tap.' },
+  { t: `Start ${startDays} days after you book`, d: 'Pay your first month online, then run your plan from your account: skip, pause or cancel in a tap.' },
 ];
 const jsonLd = [
   {
@@ -108,6 +111,11 @@ const cityQuestions = questions().filter((q) => q.service === 'weekly-pooper-sco
           <p class="eyebrow mb-4">Local knowledge</p>
           <h2 id="local" class="text-h2 text-forest-900">Yards in {a.name}</h2>
           {a.local_context && <p class="mt-6 text-lg text-ink-700">{a.local_context}</p>}
+          <ul class="mt-6 space-y-2 text-base text-ink-700">
+            <li>{days.length ? `We run ${a.name} routes on ${days.join(' and ')}.` : `We schedule ${a.name} visits on any weekday.`}</li>
+            <li>{days.length ? `Earliest start: the first ${days.join(' or ')} at least ${startDays} days after you book.` : `Earliest start: ${startDays} days after you book.`}</li>
+            {zips.length > 0 && <li>ZIP codes served: {zips.join(', ')}</li>}
+          </ul>
         </div>
         {a.neighborhoods?.length > 0 && (
           <div class="tone-tint rounded-xl bg-tone-bg p-7 lg:col-span-5">
