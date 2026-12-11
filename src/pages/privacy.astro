@@ -9,20 +9,23 @@
  * and browser for the renewal consent, Cal. B&P §17602), server/lib/funnel.ts and events (the site's
  * own measurement). Recipients: Stripe (payments), Resend (email), Vercel (hosting), Neon (database),
  * Google Analytics (tag in Base.astro), AMTECH (builds and runs the site; copied on lead emails).
- * There is no SMS transport (server/lib/comms.ts), so the page promises no texts it cannot send.
- * Change the code, change this page.
+ * Contact details typed on the booking form are written to funnel_sessions before payment
+ * (server/lib/funnel.ts, migration 062) for one follow-up; an SMS is offered only behind
+ * `sms_consent`, and Josue sends it from his own phone (server/lib/growth.ts sms_href). There is
+ * no SMS transport (server/lib/comms.ts). Change the code, change this page.
  */
 import Site from '../layouts/Site.astro';
 import PageHero from '../components/site/PageHero.astro';
 import Section from '../components/site/Section.astro';
 import { business } from '../lib/catalog';
 
-const updated = 'October 3, 2026';
+const updated = 'December 11, 2026';
 const sections: { h: string; p: string[] }[] = [
   {
     h: 'What we collect',
     p: [
       'When you book, ask for a quote or send a message, we collect what you type: your name, phone number, email address, service address, gate code, the number of dogs and their names, and any notes about your yard. If you send photos with a quote request, we keep them with the request.',
+      'Contact details you type on the booking form are kept even if you leave before paying, so we can send one follow-up email about that booking. We text you only if you tick the box, and Josue sends those texts himself.',
       'When you agree to a monthly plan, we record the renewal terms you were shown, the time you agreed, and the internet address and browser you agreed from, because California law asks us to be able to show that consent.',
       'Card payments are handled by Stripe. Your card number goes to Stripe, not to us; we keep only what Stripe tells us back, such as the last four digits and whether a payment went through.',
       'While you use the site we record which pages you visit, the ZIP code you check, the prices you are shown, whether you tap our phone number, and the website or link that brought you here. We use Google Analytics for the same purpose. None of this is sold.',

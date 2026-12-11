@@ -32,7 +32,12 @@ import { recordConsent } from './consent.js';
 import { openSessionForCustomer } from './customer-auth.js';
 import { quoteBooking, quoteOneTime, startDates, formatCents, weekdayName, catchUpFor, planNames } from '../../src/shared/pricing.js';
 import { graphOf, refusedTogether } from '../../src/shared/service-graph.js';
+import { attributionMetadata, gaClientId, gaSessionId } from '../../src/shared/attribution.js';
 import { safeError, type ApiResponse } from './http.js';
+
+// Re-exported for callers that already import this module: the webhook and the tests both read
+// the same functions, and there is one author of the metadata shape (src/shared/attribution.ts).
+export { attributionMetadata, gaClientId, gaSessionId };
 
 export type BookingInput = {
   address: string;
@@ -58,6 +63,12 @@ export type BookingInput = {
   access_notes?: string;
   dog_names?: string;
   source?: string;
+  /** The landing page path, captured once per tab by the layout's source script. */
+  entry?: string | null;
+  /** GA4's client id from `_ga`, so the webhook can send a purchase to the right property. */
+  ga_client_id?: string | null;
+  /** GA4's session id from `_ga_<container>`, so the purchase lands in the right visit. */
+  ga_session_id?: string | null;
   idempotency_key: string;
   /**
    * The renewal sentence the customer actually read, sent back as a witness. The server
@@ -110,6 +121,9 @@ export function parseInput(body: Record<string, unknown>): BookingInput {
     access_notes: str(body.access_notes, 1000),
     dog_names: str(body.dog_names, 200),
     source: str(body.source, 120),
+    entry: str(body.entry, 200) || null,
+    ga_client_id: gaClientId(body.ga_client_id),
+    ga_session_id: gaSessionId(body.ga_session_id),
     idempotency_key: str(body.idempotency_key, 80),
     consent_text: body.consent_text == null ? null : str(body.consent_text, 1000),
   };
@@ -228,6 +242,30 @@ export async function createBooking(input: BookingInput, base: string) {
       where booking_answers->>'idempotency_key' = $1 and created_at > now() - interval '23 hours' order by created_at desc limit 1`,
     [input.idempotency_key]);
   if (prior[0]?.url && prior[0].state === 'deposit_pending') return { mode: 'checkout' as const, url: prior[0].url as string, booking_id: prior[0].id as string };
+
+  /**
+   * WHERE THIS BOOKING CAME FROM, read once from the funnel session it names.
+   *
+   * The session's `source` was written by the layout's first-page script (a host, `paid.*`,
+   * `gbp-book`, `gate`); the browser's `source` is the fallback. A source that starts with '/'
+   * is a LANDING PAGE, not a channel — that belongs in `entry`, and storing it as a channel
+   * would put a URL where the growth board reads a referrer. The area is the booking's own city
+   * (a slug), falling back to the session's.
+   */
+  const funnel = input.session_id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.session_id)
+    ? (await db().query(`select source, area_slug from funnel_sessions where id = $1`, [input.session_id])).rows[0] ?? null
+    : null;
+  const sessionSource = typeof funnel?.source === 'string' && funnel.source ? funnel.source as string : null;
+  const bodySource = input.source && !input.source.startsWith('/') ? input.source : null;
+  const attribution = attributionMetadata({
+    // 'direct' is the same word the growth board uses for a typed URL or a stripped referrer:
+    // a real answer, not a gap, and better on a Stripe payment than an absent key.
+    source: sessionSource ?? bodySource ?? 'direct',
+    entry: input.entry,
+    area_slug: input.city || (typeof funnel?.area_slug === 'string' ? funnel.area_slug : null),
+    ga_client_id: input.ga_client_id,
+    ga_session_id: input.ga_session_id,
+  });
 
   /**
    * THE CATCH-UP CHARGE, ENFORCED HERE AND NOT ONLY ON THE SCREEN.
@@ -378,7 +416,10 @@ export async function createBooking(input: BookingInput, base: string) {
        offer ? JSON.stringify({ offer_id: offer.id, name: offer.name, percent_off: offer.percent_off, first_charge_cents: quote!.firstChargeCents }) : null,
        JSON.stringify({ idempotency_key: input.idempotency_key, last_cleaned: input.last_cleaned, source: input.source,
                         dog_names: input.dog_names, session_id: input.session_id || null, lane: oneTime ? 'onetime' : payAfter ? 'payafter' : 'prepay',
-                        first_charge_on: firstChargeOn, tier_id: oneTime ? oneTime.tier.id : null }),
+                        first_charge_on: firstChargeOn, tier_id: oneTime ? oneTime.tier.id : null,
+                        // The same object that goes on the Checkout's metadata: the webhook reads
+                        // ga_client_id from here for invoices that carry no session metadata.
+                        attribution }),
        paymentState]);
     subscriptionId = sub[0].id;
 
@@ -445,7 +486,7 @@ export async function createBooking(input: BookingInput, base: string) {
         { quantity: 1, price_data: { currency: 'usd', unit_amount: oneTime.jobCents, product_data: { name: oneTime.label } } },
         ...oneTime.extras.map((e) => ({ quantity: 1, price_data: { currency: 'usd', unit_amount: e.cents, product_data: { name: e.label } } })),
       ],
-      metadata: { booking_id: subscriptionId, customer_id: customerId, tier_id: oneTime.tier.id, shape: 'one_time' },
+      metadata: { booking_id: subscriptionId, customer_id: customerId, tier_id: oneTime.tier.id, shape: 'one_time', ...attribution },
       submitMessage: `We'll be there ${chosen.label}.`,
       successUrl: `${base}/book/complete?session_id={CHECKOUT_SESSION_ID}&booking=${subscriptionId}`,
       cancelUrl: `${base}/book?resume=${subscriptionId}`,
@@ -478,7 +519,7 @@ export async function createBooking(input: BookingInput, base: string) {
       lineItems,
       couponId,
       description: `${quote!.package.name} · starts ${chosen.label}`,
-      metadata: { booking_id: subscriptionId, customer_id: customerId, package_slug: quote!.package.slug, lane: payAfter ? 'payafter' : 'prepay' },
+      metadata: { booking_id: subscriptionId, customer_id: customerId, package_slug: quote!.package.slug, lane: payAfter ? 'payafter' : 'prepay', ...attribution },
       submitMessage: payAfter
         ? `Nothing is charged today. Your first payment is ${niceDate(firstChargeOn!)}, after your first visit on ${chosen.label}. Cancel anytime from your account.`
         : `Starts ${chosen.label}. Your plan renews monthly — cancel anytime from your Scoop Dogg account.`,

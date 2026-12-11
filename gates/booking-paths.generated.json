@@ -1,0 +1,3870 @@
+{
+ "policy": "required_beyond_two_weeks",
+ "edges_covered": 126,
+ "edges_on_terminal_paths": 6058,
+ "paths": [
+  {
+   "n": 1,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "",
+       "packageId": "",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "none",
+      "picked": "none",
+      "city": false,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "service",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_SERVICE",
+      "slug": "turf-deep-clean",
+      "quote": true
+     },
+     "ui": {
+      "service": "Turf Deep Clean",
+      "slug": "turf-deep-clean"
+     },
+     "step": "left",
+     "outcome": null,
+     "exit": "quote",
+     "selection": {
+      "service": "turf-deep-clean",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 2,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "checkout"
+     },
+     "ui": {},
+     "step": "left",
+     "outcome": null,
+     "exit": "stripe",
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 3,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "request"
+     },
+     "ui": {},
+     "step": "request",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 4,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "none",
+      "picked": "service",
+      "city": false,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "size",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_TIER",
+      "id": "c20d2bba-0759-487a-88ed-c6296947af79"
+     },
+     "ui": {
+      "text": "1 dog",
+      "service": "weekly-pooper-scooper-service"
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "zip",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ZIP_RESULT",
+      "served": false,
+      "advance": false
+     },
+     "ui": {},
+     "step": "waitlist",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "JOINED"
+     },
+     "ui": {},
+     "step": "waitlisted",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 5,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "BACK"
+     },
+     "ui": {},
+     "step": "service",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_SERVICE",
+      "slug": "turf-deep-clean",
+      "quote": true
+     },
+     "ui": {
+      "service": "Turf Deep Clean",
+      "slug": "turf-deep-clean"
+     },
+     "step": "left",
+     "outcome": null,
+     "exit": "quote",
+     "selection": {
+      "service": "turf-deep-clean",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 6,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "none",
+      "picked": "service",
+      "city": false,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "size",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_TIER",
+      "id": "c20d2bba-0759-487a-88ed-c6296947af79"
+     },
+     "ui": {
+      "text": "1 dog",
+      "service": "weekly-pooper-scooper-service"
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "zip",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ZIP_RESULT",
+      "served": true,
+      "advance": true
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "checkout"
+     },
+     "ui": {},
+     "step": "left",
+     "outcome": null,
+     "exit": "stripe",
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 7,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "none",
+      "picked": "service",
+      "city": false,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "size",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_TIER",
+      "id": "c20d2bba-0759-487a-88ed-c6296947af79"
+     },
+     "ui": {
+      "text": "1 dog",
+      "service": "weekly-pooper-scooper-service"
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "zip",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ZIP_RESULT",
+      "served": true,
+      "advance": true
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "request"
+     },
+     "ui": {},
+     "step": "request",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 8,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "none",
+      "picked": "service",
+      "city": false,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "size",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_PACKAGE",
+      "id": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee"
+     },
+     "ui": {
+      "text": "1 dog",
+      "service": "weekly-pooper-scooper-service"
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "zip",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ZIP_RESULT",
+      "served": false,
+      "advance": false
+     },
+     "ui": {},
+     "step": "waitlist",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "JOINED"
+     },
+     "ui": {},
+     "step": "waitlisted",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 9,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SET_LANE",
+      "lane": "payafter"
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "BACK"
+     },
+     "ui": {},
+     "step": "service",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_SERVICE",
+      "slug": "turf-deep-clean",
+      "quote": true
+     },
+     "ui": {
+      "service": "Turf Deep Clean",
+      "slug": "turf-deep-clean"
+     },
+     "step": "left",
+     "outcome": null,
+     "exit": "quote",
+     "selection": {
+      "service": "turf-deep-clean",
+      "lane": "payafter"
+     }
+    }
+   ]
+  },
+  {
+   "n": 10,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_ADDON",
+      "id": "07027ec6-fbaa-449d-babb-f5df275696cb",
+      "rowIds": [
+       "07027ec6-fbaa-449d-babb-f5df275696cb",
+       "3dd27cf3-ffe4-4b3d-8246-514e78ed32c7",
+       "f412ce3b-d366-4991-a345-cdad7876ce4d"
+      ]
+     },
+     "ui": {
+      "row": "yard-sanitizing",
+      "kind": "add_on",
+      "text": "Small yard (up to 300 sq ft)",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "checkout"
+     },
+     "ui": {},
+     "step": "left",
+     "outcome": null,
+     "exit": "stripe",
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 11,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_ADDON",
+      "id": "07027ec6-fbaa-449d-babb-f5df275696cb",
+      "rowIds": [
+       "07027ec6-fbaa-449d-babb-f5df275696cb",
+       "3dd27cf3-ffe4-4b3d-8246-514e78ed32c7",
+       "f412ce3b-d366-4991-a345-cdad7876ce4d"
+      ]
+     },
+     "ui": {
+      "row": "yard-sanitizing",
+      "kind": "add_on",
+      "text": "Small yard (up to 300 sq ft)",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "request"
+     },
+     "ui": {},
+     "step": "request",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 12,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 0
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "GO_WAITLIST"
+     },
+     "ui": {},
+     "step": "waitlist",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "JOINED"
+     },
+     "ui": {},
+     "step": "waitlisted",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 13,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "none",
+      "picked": "service",
+      "city": false,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "size",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_PACKAGE",
+      "id": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee"
+     },
+     "ui": {
+      "text": "1 dog",
+      "service": "weekly-pooper-scooper-service"
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SET_LANE",
+      "lane": "payafter"
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "BACK"
+     },
+     "ui": {},
+     "step": "size",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "BACK"
+     },
+     "ui": {},
+     "step": "service",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_SERVICE",
+      "slug": "turf-deep-clean",
+      "quote": true
+     },
+     "ui": {
+      "service": "Turf Deep Clean",
+      "slug": "turf-deep-clean"
+     },
+     "step": "left",
+     "outcome": null,
+     "exit": "quote",
+     "selection": {
+      "service": "turf-deep-clean",
+      "lane": "payafter"
+     }
+    }
+   ]
+  },
+  {
+   "n": 14,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_PLAN",
+      "id": "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+      "rowIds": [
+       "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+       "dd7fea96-82d3-4722-b664-e76d49ef3e18",
+       "76ccea99-446a-44cc-9370-6e86f677e147"
+      ]
+     },
+     "ui": {
+      "row": "weekly-turf-maintenance",
+      "kind": "add_on",
+      "text": "Small yard",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "checkout"
+     },
+     "ui": {},
+     "step": "left",
+     "outcome": null,
+     "exit": "stripe",
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 15,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_PLAN",
+      "id": "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+      "rowIds": [
+       "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+       "dd7fea96-82d3-4722-b664-e76d49ef3e18",
+       "76ccea99-446a-44cc-9370-6e86f677e147"
+      ]
+     },
+     "ui": {
+      "row": "weekly-turf-maintenance",
+      "kind": "add_on",
+      "text": "Small yard",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "request"
+     },
+     "ui": {},
+     "step": "request",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 16,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "none",
+      "picked": "service",
+      "city": false,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "size",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_TIER",
+      "id": "c20d2bba-0759-487a-88ed-c6296947af79"
+     },
+     "ui": {
+      "text": "1 dog",
+      "service": "weekly-pooper-scooper-service"
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_ADDON",
+      "id": "07027ec6-fbaa-449d-babb-f5df275696cb",
+      "rowIds": [
+       "07027ec6-fbaa-449d-babb-f5df275696cb",
+       "3dd27cf3-ffe4-4b3d-8246-514e78ed32c7",
+       "f412ce3b-d366-4991-a345-cdad7876ce4d"
+      ]
+     },
+     "ui": {
+      "row": "yard-sanitizing",
+      "kind": "add_on",
+      "text": "Small yard (up to 300 sq ft)",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "zip",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ZIP_RESULT",
+      "served": false,
+      "advance": false
+     },
+     "ui": {},
+     "step": "waitlist",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "JOINED"
+     },
+     "ui": {},
+     "step": "waitlisted",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 17,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ANSWER_LAST",
+      "key": "month"
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "checkout"
+     },
+     "ui": {},
+     "step": "left",
+     "outcome": null,
+     "exit": "stripe",
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 18,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ANSWER_LAST",
+      "key": "month"
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "request"
+     },
+     "ui": {},
+     "step": "request",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 19,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "none",
+      "picked": "service",
+      "city": false,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "size",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_PACKAGE",
+      "id": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee"
+     },
+     "ui": {
+      "text": "1 dog",
+      "service": "weekly-pooper-scooper-service"
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_ADDON",
+      "id": "07027ec6-fbaa-449d-babb-f5df275696cb",
+      "rowIds": [
+       "07027ec6-fbaa-449d-babb-f5df275696cb",
+       "3dd27cf3-ffe4-4b3d-8246-514e78ed32c7",
+       "f412ce3b-d366-4991-a345-cdad7876ce4d"
+      ]
+     },
+     "ui": {
+      "row": "yard-sanitizing",
+      "kind": "add_on",
+      "text": "Small yard (up to 300 sq ft)",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "zip",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ZIP_RESULT",
+      "served": false,
+      "advance": false
+     },
+     "ui": {},
+     "step": "waitlist",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "JOINED"
+     },
+     "ui": {},
+     "step": "waitlisted",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 20,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SET_LANE",
+      "lane": "payafter"
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "checkout"
+     },
+     "ui": {},
+     "step": "left",
+     "outcome": null,
+     "exit": "stripe",
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    }
+   ]
+  },
+  {
+   "n": 21,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SET_LANE",
+      "lane": "payafter"
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "request"
+     },
+     "ui": {},
+     "step": "request",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "payafter"
+     }
+    }
+   ]
+  },
+  {
+   "n": 22,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_ADDON",
+      "id": "07027ec6-fbaa-449d-babb-f5df275696cb",
+      "rowIds": [
+       "07027ec6-fbaa-449d-babb-f5df275696cb",
+       "3dd27cf3-ffe4-4b3d-8246-514e78ed32c7",
+       "f412ce3b-d366-4991-a345-cdad7876ce4d"
+      ]
+     },
+     "ui": {
+      "row": "yard-sanitizing",
+      "kind": "add_on",
+      "text": "Small yard (up to 300 sq ft)",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 0
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "GO_WAITLIST"
+     },
+     "ui": {},
+     "step": "waitlist",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "JOINED"
+     },
+     "ui": {},
+     "step": "waitlisted",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 23,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "none",
+      "picked": "service",
+      "city": false,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "size",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_TIER",
+      "id": "c20d2bba-0759-487a-88ed-c6296947af79"
+     },
+     "ui": {
+      "text": "1 dog",
+      "service": "weekly-pooper-scooper-service"
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_ADDON",
+      "id": "07027ec6-fbaa-449d-babb-f5df275696cb",
+      "rowIds": [
+       "07027ec6-fbaa-449d-babb-f5df275696cb",
+       "3dd27cf3-ffe4-4b3d-8246-514e78ed32c7",
+       "f412ce3b-d366-4991-a345-cdad7876ce4d"
+      ]
+     },
+     "ui": {
+      "row": "yard-sanitizing",
+      "kind": "add_on",
+      "text": "Small yard (up to 300 sq ft)",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "zip",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ZIP_RESULT",
+      "served": true,
+      "advance": true
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "checkout"
+     },
+     "ui": {},
+     "step": "left",
+     "outcome": null,
+     "exit": "stripe",
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 24,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ANSWER_LAST",
+      "key": "longer"
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "request",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "request",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "request"
+     },
+     "ui": {},
+     "step": "request",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 25,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "none",
+      "picked": "service",
+      "city": false,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "size",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_PACKAGE",
+      "id": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee"
+     },
+     "ui": {
+      "text": "1 dog",
+      "service": "weekly-pooper-scooper-service"
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_PLAN",
+      "id": "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+      "rowIds": [
+       "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+       "dd7fea96-82d3-4722-b664-e76d49ef3e18",
+       "76ccea99-446a-44cc-9370-6e86f677e147"
+      ]
+     },
+     "ui": {
+      "row": "weekly-turf-maintenance",
+      "kind": "add_on",
+      "text": "Small yard",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "zip",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ZIP_RESULT",
+      "served": false,
+      "advance": false
+     },
+     "ui": {},
+     "step": "waitlist",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "JOINED"
+     },
+     "ui": {},
+     "step": "waitlisted",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 26,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_ADDON",
+      "id": "07027ec6-fbaa-449d-babb-f5df275696cb",
+      "rowIds": [
+       "07027ec6-fbaa-449d-babb-f5df275696cb",
+       "3dd27cf3-ffe4-4b3d-8246-514e78ed32c7",
+       "f412ce3b-d366-4991-a345-cdad7876ce4d"
+      ]
+     },
+     "ui": {
+      "row": "yard-sanitizing",
+      "kind": "add_on",
+      "text": "Small yard (up to 300 sq ft)",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_PLAN",
+      "id": "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+      "rowIds": [
+       "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+       "dd7fea96-82d3-4722-b664-e76d49ef3e18",
+       "76ccea99-446a-44cc-9370-6e86f677e147"
+      ]
+     },
+     "ui": {
+      "row": "weekly-turf-maintenance",
+      "kind": "add_on",
+      "text": "Small yard",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "checkout"
+     },
+     "ui": {},
+     "step": "left",
+     "outcome": null,
+     "exit": "stripe",
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 27,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "none",
+      "picked": "service",
+      "city": false,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "size",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_TIER",
+      "id": "c20d2bba-0759-487a-88ed-c6296947af79"
+     },
+     "ui": {
+      "text": "1 dog",
+      "service": "weekly-pooper-scooper-service"
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_ADDON",
+      "id": "07027ec6-fbaa-449d-babb-f5df275696cb",
+      "rowIds": [
+       "07027ec6-fbaa-449d-babb-f5df275696cb",
+       "3dd27cf3-ffe4-4b3d-8246-514e78ed32c7",
+       "f412ce3b-d366-4991-a345-cdad7876ce4d"
+      ]
+     },
+     "ui": {
+      "row": "yard-sanitizing",
+      "kind": "add_on",
+      "text": "Small yard (up to 300 sq ft)",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "zip",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ZIP_RESULT",
+      "served": true,
+      "advance": true
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "request"
+     },
+     "ui": {},
+     "step": "request",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 28,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_PLAN",
+      "id": "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+      "rowIds": [
+       "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+       "dd7fea96-82d3-4722-b664-e76d49ef3e18",
+       "76ccea99-446a-44cc-9370-6e86f677e147"
+      ]
+     },
+     "ui": {
+      "row": "weekly-turf-maintenance",
+      "kind": "add_on",
+      "text": "Small yard",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 0
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "GO_WAITLIST"
+     },
+     "ui": {},
+     "step": "waitlist",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "JOINED"
+     },
+     "ui": {},
+     "step": "waitlisted",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 29,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_ADDON",
+      "id": "07027ec6-fbaa-449d-babb-f5df275696cb",
+      "rowIds": [
+       "07027ec6-fbaa-449d-babb-f5df275696cb",
+       "3dd27cf3-ffe4-4b3d-8246-514e78ed32c7",
+       "f412ce3b-d366-4991-a345-cdad7876ce4d"
+      ]
+     },
+     "ui": {
+      "row": "yard-sanitizing",
+      "kind": "add_on",
+      "text": "Small yard (up to 300 sq ft)",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ANSWER_LAST",
+      "key": "month"
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "checkout"
+     },
+     "ui": {},
+     "step": "left",
+     "outcome": null,
+     "exit": "stripe",
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 30,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_ADDON",
+      "id": "07027ec6-fbaa-449d-babb-f5df275696cb",
+      "rowIds": [
+       "07027ec6-fbaa-449d-babb-f5df275696cb",
+       "3dd27cf3-ffe4-4b3d-8246-514e78ed32c7",
+       "f412ce3b-d366-4991-a345-cdad7876ce4d"
+      ]
+     },
+     "ui": {
+      "row": "yard-sanitizing",
+      "kind": "add_on",
+      "text": "Small yard (up to 300 sq ft)",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_PLAN",
+      "id": "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+      "rowIds": [
+       "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+       "dd7fea96-82d3-4722-b664-e76d49ef3e18",
+       "76ccea99-446a-44cc-9370-6e86f677e147"
+      ]
+     },
+     "ui": {
+      "row": "weekly-turf-maintenance",
+      "kind": "add_on",
+      "text": "Small yard",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "request"
+     },
+     "ui": {},
+     "step": "request",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 31,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "none",
+      "picked": "service",
+      "city": false,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "size",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_PACKAGE",
+      "id": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee"
+     },
+     "ui": {
+      "text": "1 dog",
+      "service": "weekly-pooper-scooper-service"
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ANSWER_LAST",
+      "key": "month"
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "zip",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ZIP_RESULT",
+      "served": false,
+      "advance": false
+     },
+     "ui": {},
+     "step": "waitlist",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "JOINED"
+     },
+     "ui": {},
+     "step": "waitlisted",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  },
+  {
+   "n": 32,
+   "steps": [
+    {
+     "event": {
+      "type": "ENTER",
+      "selection": {
+       "service": "weekly-pooper-scooper-service",
+       "packageId": "859c3f6f-6b91-415f-9a5c-0a9c6cc28aee",
+       "tierId": "",
+       "addOns": [],
+       "addPlans": [],
+       "lastCleaned": "",
+       "deepClean": "",
+       "lane": "prepay"
+      },
+      "zip": "served",
+      "picked": "package",
+      "city": true,
+      "resume": false,
+      "quote": false
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "TOGGLE_PLAN",
+      "id": "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+      "rowIds": [
+       "d1a6b075-fb2f-4dba-8eac-c798a160489c",
+       "dd7fea96-82d3-4722-b664-e76d49ef3e18",
+       "76ccea99-446a-44cc-9370-6e86f677e147"
+      ]
+     },
+     "ui": {
+      "row": "weekly-turf-maintenance",
+      "kind": "add_on",
+      "text": "Small yard",
+      "single": false
+     },
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "ANSWER_LAST",
+      "key": "month"
+     },
+     "ui": {},
+     "step": "price",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CONTINUE"
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "DATES",
+      "count": 4
+     },
+     "ui": {},
+     "step": "day",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "PICK_DAY"
+     },
+     "ui": {},
+     "step": "details",
+     "outcome": null,
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "SUBMIT"
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "AGREE",
+      "on": true
+     },
+     "ui": {},
+     "step": "review",
+     "outcome": "pay",
+     "exit": null,
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    },
+    {
+     "event": {
+      "type": "CHECKED_OUT",
+      "mode": "checkout"
+     },
+     "ui": {},
+     "step": "left",
+     "outcome": null,
+     "exit": "stripe",
+     "selection": {
+      "service": "weekly-pooper-scooper-service",
+      "lane": "prepay"
+     }
+    }
+   ]
+  }
+ ]
+}

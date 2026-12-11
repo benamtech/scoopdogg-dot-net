@@ -34,10 +34,13 @@
  * Summit lesson: a client:load controlled input erases pre-hydration typing).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { graphOf, offeredWith, relate } from '../../shared/service-graph';
-import { quoteBooking, quoteOneTime, bookableServices, formatCents, tierPrice, catchUpFor, weeklyCents, planNames, LAST_CLEANED, type Catalog, type Tier } from '../../shared/pricing';
+import { createActor, type Actor } from 'xstate';
+import { graphOf } from '../../shared/service-graph';
+import { bookableServices, formatCents, tierPrice, weeklyCents, planNames, LAST_CLEANED, CATCH_UP_SERVICE, type Catalog, type Tier } from '../../shared/pricing';
+import { bookingOf, settle, offerRows as offerRowsOf, lastCleanedAsked as asksLastCleaned, repeatsChosen, toggledTier, toggledPlan, toggledFollow, catchUpIsRequired, ONE_VISIT_TOO, type Selection, type Policy } from '../../shared/booking-derive';
+import { createBookingMachine, stepOf, signature, type Ev } from '../../shared/booking-machine';
 import { renewalTerms } from '../../shared/consent';
-import { gaLead } from '../../lib/ga';
+import { gaClientId, gaLead, gaSessionId } from '../../lib/ga';
 
 type Area = { slug: string; name: string; market: string; bookable: boolean };
 type ServiceInfo = { slug: string; name: string; what_includes: string[]; kind: string; related_slugs: string[] };
@@ -93,9 +96,6 @@ const HINT: Record<string, string> = {
   'cat-tree-cleaning': 'Hair, odor and dust off the cat tree',
   'pressure-washing': 'Patios and concrete, after the waste is gone',
 };
-/** A weekly plan a customer can also try once (his note: "per week or per visit"). */
-const ONE_VISIT_TOO = new Set(['weekly-yard-maintenance']);
-
 const SIZE_QUESTION: Record<string, string> = {
   'weekly-pooper-scooper-service': 'How many dogs do you have?',
   'weekly-turf-maintenance': 'How big is your yard?',
@@ -155,7 +155,7 @@ export default function BookingFlow(props: Props) {
   const [wantAddOn, setWantAddOn] = useState('');
   /** The services of the moment a customer chose, shown first and marked on the price step. */
   const [wantSet, setWantSet] = useState<string[]>([]);
-  const [lane, setLane] = useState<Lane>('prepay');
+  const [laneChoice, setLane] = useState<Lane>('prepay');
   const [dates, setDates] = useState<DateOption[] | null>(null);
   const [datesFailed, setDatesFailed] = useState(false);
   const [startDate, setStartDate] = useState('');
@@ -176,6 +176,13 @@ export default function BookingFlow(props: Props) {
    * tab is a record of a click nobody can point to.
    */
   const [agreed, setAgreed] = useState(false);
+  /**
+   * SMS CONSENT, separate from the booking itself and deliberately not restored from
+   * sessionStorage: a consent recovered from an earlier tab is a record of a click nobody can
+   * point to. The email is used to confirm the booking and, if the booking is abandoned after a
+   * price, for one follow-up. The phone is texted only when this box is ticked.
+   */
+  const [smsConsent, setSmsConsent] = useState(false);
   const idem = useRef<string>('');
   const zipRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -189,7 +196,6 @@ export default function BookingFlow(props: Props) {
   /** The service named in the URL the visitor arrived on. Not restored from a previous tab. */
   const [entryService, setEntryService] = useState('');
 
-  const payAfterOffered = props.lanesEnabled.includes('payafter');
 
   /**
    * The referrer host this session arrived on, written once by the layout's inline script and
@@ -197,6 +203,14 @@ export default function BookingFlow(props: Props) {
    * the referrer is usually this site's own previous page, and every channel would read direct.
    */
   const sessionSource = () => { try { return sessionStorage.getItem('sd_src') || null; } catch { return null; } };
+  /**
+   * The page the session landed on, written once by Base.astro (`sd_entry`). Falls back to the
+   * same-site page the booking island was opened from. This is the `entry` that travels into
+   * Checkout metadata, so a payment can be traced to the page that started it.
+   */
+  const entryPage = () => {
+    try { return sessionStorage.getItem('sd_entry') || cameFrom.current.entry || null; } catch { return cameFrom.current.entry; }
+  };
 
   // ---- the funnel's own measurement. Never blocks anything, never throws. ----
   const track = (stepName: string, extra: Record<string, unknown> = {}) => {
@@ -247,21 +261,28 @@ export default function BookingFlow(props: Props) {
       setAddOns(s.addOns || []); setAddPlans(s.addPlans || []); setStartDate(s.startDate);
       if (s.city) { setCity(s.city); setCityName(s.cityName || ''); }
       setHistory(['service', 'size', 'price', 'day', 'details']); setStep('review');
+      shadowStart({ service: s.service, packageId: s.packageId || '', tierId: s.tierId || '', addOns: s.addOns || [], addPlans: s.addPlans || [], lastCleaned: saved.lastCleaned || '', deepClean: saved.deepClean || '', lane: saved.lane === 'payafter' ? 'payafter' : 'prepay' },
+        { zip: 'none', picked: 'none', city: Boolean(s.city), resume: true, quote: false });
       return;
     }
     const asked = pkg ? '' : (url.searchParams.get('service') || '');
+    // What the lines above and below leave in state, written out once so the shadow machine starts from the same place.
+    let restoredSelection: Selection = { service: saved.service || '', packageId: saved.packageId || '', tierId: saved.tierId || '', addOns: [], addPlans: [], lastCleaned: saved.lastCleaned || '', deepClean: saved.deepClean || '', lane: saved.lane === 'payafter' ? 'payafter' : 'prepay' };
+    if (pkg) restoredSelection = { ...restoredSelection, service: pkg.service_slug, packageId: pkg.id };
     // An add-on is booked through its plan, with the add-on already chosen at the price step.
     const askedAddOn = props.services.find((s) => s.slug === asked && s.kind === 'addon');
     if (askedAddOn) setWantAddOn(askedAddOn.slug);
     const svcSlug = askedAddOn ? (askedAddOn.related_slugs[0] ?? '') : asked;
     const entry = svcSlug ? bookableServices(catalog).find((x) => x.service.slug === svcSlug) : undefined;
     if (entry) {
-      if (entry.shape === 'quote') { window.location.replace(`/custom-quote?service=${entry.service.slug}`); return; }
+      if (entry.shape === 'quote') { shadowStart(restoredSelection, { zip: 'none', picked: 'service', city: false, resume: false, quote: true }); window.location.replace(`/custom-quote?service=${entry.service.slug}`); return; }
       setEntryService(entry.service.slug);
       // Anything saved for a different service belongs to an earlier visit.
       if (saved.service !== entry.service.slug) { setPackageId(''); setTierId(''); }
       setService(entry.service.slug);
+      restoredSelection = { ...restoredSelection, service: entry.service.slug, ...(saved.service !== entry.service.slug ? { packageId: '', tierId: '' } : {}) };
     }
+    const pickedKind = pkg ? 'package' : entry ? 'service' : 'none';
 
     // A ZIP that arrived with the visitor is answered immediately from the generated map, and
     // the server re-answers it at the price step anyway.
@@ -272,7 +293,9 @@ export default function BookingFlow(props: Props) {
       setHistory(pkg || entry ? ['service'] : []);
       setStep(pkg ? 'price' : entry ? 'size' : 'service');
       trackOnce('zip', { postal_code: z, area_slug: slug });
+      shadowStart(restoredSelection, { zip: 'served', picked: pickedKind, city: true, resume: false, quote: false });
     } else if (zipIn(fromUrl)) {
+      shadowStart(restoredSelection, { zip: 'pending', picked: pickedKind, city: false, resume: false, quote: false });
       // A ZIP typed into a ZIP box on another page that is NOT on the map. It used to land here
       // on the same question it had just answered, with the answer filled in and nothing said.
       // Ask the server now, so the visitor gets the honest sentence and the waitlist at once.
@@ -280,6 +303,7 @@ export default function BookingFlow(props: Props) {
     } else {
       if (saved.city) { setCity(saved.city); setCityName(saved.cityName || ''); }
       if (pkg || entry) { setHistory(['service']); setStep(pkg ? 'price' : 'size'); }
+      shadowStart(restoredSelection, { zip: 'none', picked: pickedKind, city: Boolean(saved.city), resume: false, quote: false });
     }
   }, []);
 
@@ -289,28 +313,46 @@ export default function BookingFlow(props: Props) {
     try {
       fetch('/api/booking/track', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ session_id: idem.current, step: stepName, source: sessionSource(), ...cameFrom.current, ...extra }),
+        body: JSON.stringify({ session_id: idem.current, step: stepName, source: sessionSource(), entry: entryPage(), control: cameFrom.current.control, ...extra }),
       }).catch(() => {});
     } catch { /* never load-bearing */ }
   };
 
+  // ---- THE SHADOW MACHINE (src/shared/booking-machine.ts). It hears the same events the page acts on, draws nothing and
+  // changes nothing. When what it believes differs from what the page shows, that is recorded once through `track`.
+  // Every line here is wrapped: it can neither throw into the booking nor block one.
+  const shadow = useRef<Actor<ReturnType<typeof createBookingMachine>> | null>(null);
+  const shadowSaid = useRef(new Set<string>());
+  const shadowReady = useRef(false);
+  const sh = (e: Ev) => { try { shadow.current?.send(e); } catch { /* shadow only */ } };
+  const shadowStart = (selection: Selection, open: { zip: 'served' | 'pending' | 'none'; picked: 'package' | 'service' | 'none'; city: boolean; resume: boolean; quote: boolean }) => {
+    try {
+      shadow.current = createActor(createBookingMachine(catalog, { cleanupPolicy: props.cleanupPolicy, payAfterOffered: props.lanesEnabled.includes('payafter') }));
+      shadow.current.start();
+      shadow.current.send({ type: 'ENTER', selection, ...open });
+    } catch { shadow.current = null; }
+  };
+
   useEffect(() => {
     if (!restored.current) return;
-    sessionStorage.setItem(STORE, JSON.stringify({ zip, city, cityName, address, service, packageId, tierId, lastCleaned, deepClean, lane, name, email, phone, gate, notes, addOns, addPlans, startDate, idem: idem.current }));
-  }, [zip, city, cityName, address, service, packageId, tierId, lastCleaned, deepClean, lane, name, email, phone, gate, notes, addOns, addPlans, startDate]);
+    sessionStorage.setItem(STORE, JSON.stringify({ zip, city, cityName, address, service, packageId, tierId, lastCleaned, deepClean, lane: laneChoice, name, email, phone, gate, notes, addOns, addPlans, startDate, idem: idem.current }));
+  }, [zip, city, cityName, address, service, packageId, tierId, lastCleaned, deepClean, laneChoice, name, email, phone, gate, notes, addOns, addPlans, startDate]);
 
   useEffect(() => { headingRef.current?.focus({ preventScroll: true }); window.scrollTo({ top: 0, behavior: 'smooth' }); }, [step]);
 
   const go = (next: Step) => { setError(''); setHistory((h) => [...h, step]); setStep(next); };
-  const back = () => { setError(''); setHistory((h) => { const copy = [...h]; const prev = copy.pop(); if (prev) setStep(prev); return copy; }); };
+  const back = () => { sh({ type: 'BACK' }); setError(''); setHistory((h) => { const copy = [...h]; const prev = copy.pop(); if (prev) setStep(prev); return copy; }); };
 
   const area = areas.find((a) => a.slug === city);
   const shapes = useMemo(() => bookableServices(catalog), [catalog]);
   const shapeOf = (slug: string) => shapes.find((s) => s.service.slug === slug)?.shape ?? 'quote';
   const pkgs = useMemo(() => catalog.packages.filter((p) => p.service_slug === service).sort((a, b) => a.sort_order - b.sort_order), [service]);
   const serviceTiers = useMemo(() => catalog.tiers.filter((t) => t.service_slug === service).sort((a, b) => a.sort_order - b.sort_order), [service]);
-  const pkg = catalog.packages.find((p) => p.id === (packageId || (tierId ? addPlans[0] : '')));
-  const oneTime = tierId ? quoteOneTime(catalog, tierId, pkg ? [] : addOns) : null;
+  // WHAT A BOOKING IS comes from one pure module (src/shared/booking-derive.ts), read by the machine too.
+  const policy: Policy = useMemo(() => ({ cleanupPolicy: props.cleanupPolicy, payAfterOffered: props.lanesEnabled.includes('payafter') }), [props.cleanupPolicy, props.lanesEnabled]);
+  const selection: Selection = { service, packageId, tierId, addOns, addPlans, lastCleaned, deepClean, lane: laneChoice };
+  const b = bookingOf(catalog, selection, policy);
+  const { pkg, oneTime, quote, isOneTime, extraTierIds, withPackageIds, lane, catchUp } = b;
   const deepTiers = useMemo(() => catalog.tiers.filter((t) => t.service_slug === DEEP_CLEAN && !t.requires_quote && t.price_cents), []);
   /**
    * WHAT MAY BE ADDED, from the service graph: the same rows the server checks a booking against. A
@@ -319,42 +361,42 @@ export default function BookingFlow(props: Props) {
    */
   const graph = useMemo(() => graphOf(catalog), []);
   const nameOf = (slug: string) => props.services.find((x) => x.slug === slug)?.name ?? slug;
-  const offerRows = (kind: 'add_on' | 'follow_on') => offeredWith(graph, service, kind).map((r) => ({
-    ...r,
-    tiers: catalog.tiers.filter((t) => t.service_slug === r.other_slug && tierPrice(t).kind === 'price').sort((a, b) => a.sort_order - b.sort_order),
-    plans: catalog.packages.filter((p) => p.service_slug === r.other_slug).sort((a, b) => a.sort_order - b.sort_order),
-  })).filter((r) => r.tiers.length || r.plans.length);
-  // A row an already-chosen add-on includes is gone, and comes back if that add-on is taken off.
-  const chosenSlugs = useMemo(() => addOns.map((id) => catalog.tiers.find((t) => t.id === id)?.service_slug).filter(Boolean) as string[], [addOns]);
-  const notRepeated = (slug: string) => !chosenSlugs.some((c) => c !== slug && ['included', 'upgrade'].includes(relate(graph, c, slug).relation));
+  const offerRows = (kind: 'add_on' | 'follow_on') => offerRowsOf(catalog, graph, service, kind, (t) => tierPrice(t).kind === 'price');
   // The services of the chosen moment come first, then the rest in the order they were approved.
-  const addOnRows = useMemo(() => offerRows('add_on').filter((r) => notRepeated(r.other_slug)).sort((a, b) => Number(wantSet.includes(b.other_slug)) - Number(wantSet.includes(a.other_slug))), [service, wantSet, chosenSlugs]);
+  const addOnRows = useMemo(() => offerRows('add_on').filter((r) => !repeatsChosen(catalog, graph, addOns, r.other_slug)).sort((a, b) => Number(wantSet.includes(b.other_slug)) - Number(wantSet.includes(a.other_slug))), [service, wantSet, addOns]);
   const followRows = useMemo(() => offerRows('follow_on'), [service]);
   const addOnServices = useMemo(() => props.services.filter((s) => s.kind === 'addon'), [props.services]);
-  const toggleTier = (rowTiers: Tier[], id: string) => setAddOns((a) => {
-    // One size of one service: choosing a size replaces its other sizes.
-    const others = a.filter((x) => !rowTiers.some((t) => t.id === x));
-    return a.includes(id) ? others : [...others, id];
-  });
-  const togglePlan = (rowPlans: { id: string }[], id: string) => setAddPlans((a) => {
-    const others = a.filter((x) => !rowPlans.some((p) => p.id === x));
-    return a.includes(id) ? others : [...others, id];
-  });
+  const toggleTier = (rowTiers: Tier[], id: string) => { sh({ type: 'TOGGLE_ADDON', id, rowIds: rowTiers.map((t) => t.id) }); setAddOns((a) => toggledTier(a, rowTiers.map((t) => t.id), id)); };
+  const togglePlan = (rowPlans: { id: string }[], id: string) => { sh({ type: 'TOGGLE_PLAN', id, rowIds: rowPlans.map((p) => p.id) }); setAddPlans((a) => toggledPlan(a, rowPlans.map((p) => p.id), id)); };
 
-  /** Everything charged on the first invoice beyond the plan: the catch-up, then the additions. */
-  const extraTierIds = useMemo(
-    () => [...(deepClean ? [deepClean] : []), ...addOns, ...(tierId && addPlans.length ? [tierId] : [])],
-    [deepClean, addOns, tierId, addPlans]);
-  const withPackageIds = useMemo(() => (packageId ? addPlans : addPlans.slice(1)), [packageId, addPlans]);
-
-  const quote = pkg ? quoteBooking(catalog, { packageId: pkg.id, extraTierIds, withPackageIds }) : null;
   const serviceInfo = props.services.find((s) => s.slug === service);
-  const isOneTime = Boolean(tierId && !pkg);
 
-  // Anything on the first charge beyond the plan means no pay-after (server/lib/booking.ts says why).
-  useEffect(() => { if (lane === 'payafter' && quote && quote.ok && quote.extrasCents) setLane('prepay'); }, [lane, quote]);
+  // The lane and the catch-up tier are settled by one function the machine applies too.
+  const settled = settle(catalog, selection, policy);
+  useEffect(() => { if (settled.lane !== laneChoice) setLane(settled.lane); }, [settled.lane, laneChoice]);
 
-  const firstCharge = isOneTime ? (oneTime?.ok ? oneTime.cents : null) : (quote && quote.ok ? quote.firstChargeCents : null);
+  // Does the shadow machine hold the same step and the same booking as the page? Said once per kind, never thrown.
+  const pageSignature = signature(catalog, policy, settled);
+  useEffect(() => {
+    try {
+      const a = shadow.current;
+      if (!a || !shadowReady.current) return;   // the first commit still shows the pre-restore page
+      const snap = a.getSnapshot();
+      const ms = stepOf(snap.value);
+      if (ms === 'left') return;   // the browser is leaving; the page still shows the old step
+      const said: string[] = [];
+      if (ms !== step) said.push(`step page=${step} machine=${ms}`);
+      if (signature(catalog, policy, snap.context.sel) !== pageSignature) said.push('selection differs');
+      for (const d of said) {
+        if (shadowSaid.current.has(d)) continue;
+        shadowSaid.current.add(d);
+        track('shadow.disagree', { detail: d });
+      }
+    } catch { /* shadow only */ }
+  }, [step, pageSignature]);
+  useEffect(() => { shadowReady.current = true; }, []);
+
+  const firstCharge = b.firstChargeCents;
   /**
    * THE PRICE THE FUNNEL RECORDS IS THE PRICE OF THE THING, not the first charge.
    *
@@ -363,7 +405,9 @@ export default function BookingFlow(props: Props) {
    * and the growth board compares it across sessions; recording the promotional figure would
    * make every plan look like a different product. The discount is a discount ON this.
    */
-  const priceSeen = isOneTime ? (oneTime?.ok ? oneTime.cents : null) : (quote && quote.ok ? quote.monthlyCents : null);
+  const priceSeen = b.priceSeenCents;
+  /** What the last-cleaned answer adds to the first visit, in cents, or null when it adds nothing. */
+  const surchargeCents = catchUp.kind === 'charge' ? catchUp.cents : null;
 
   /**
    * THE RENEWAL TERMS, from the same function the server writes into `consents.text_shown`.
@@ -395,19 +439,14 @@ export default function BookingFlow(props: Props) {
    * and no longer has a "No thanks, just weekly" button: the answer to "when was the yard last
    * cleaned" selects Josue's own tier for that band, and it is added to the first charge.
    */
-  const catchUp = useMemo(
-    () => catchUpFor(catalog, service, lastCleaned),
-    [service, lastCleaned],
-  );
-  const catchUpRequired = props.cleanupPolicy === 'required_beyond_two_weeks';
-  const lastCleanedAsked = service === 'weekly-pooper-scooper-service' && deepTiers.length > 0;
+  const catchUpRequired = catchUpIsRequired(policy);
+  const lastCleanedAsked = asksLastCleaned(catalog, service);
 
   // Keep the extra the server will price in step with what the screen shows. Under the required
   // policy the tier is not the customer's to choose, so it is set here rather than by a click.
   useEffect(() => {
-    if (!catchUpRequired) return;
-    setDeepClean(catchUp.kind === 'charge' ? catchUp.tier.id : '');
-  }, [catchUpRequired, catchUp.kind, catchUp.kind === 'charge' ? catchUp.tier.id : '']);
+    if (catchUpRequired && settled.deepClean !== deepClean) setDeepClean(settled.deepClean);
+  }, [catchUpRequired, settled.deepClean, deepClean]);
 
   // A change to what is being agreed to un-agrees it. Switching lane after ticking the box would
   // otherwise carry a tick for the prepay sentence onto the pay-after one.
@@ -426,6 +465,7 @@ export default function BookingFlow(props: Props) {
       if (j.served) {
         setCity(j.area_slug); setCityName(j.area_name);
         trackOnce('zip', { postal_code: z, area_slug: j.area_slug, city_name: j.area_name });
+        sh({ type: 'ZIP_RESULT', served: true, advance: Boolean(pkg || tierId) });
         if (pkg || tierId) go('day');
         return;
       }
@@ -435,6 +475,7 @@ export default function BookingFlow(props: Props) {
       setUnserved(j.known
         ? `We're not on a route in ${z} yet${j.city_name ? ` (${j.city_name})` : ''}.`
         : `We don't have ${z} on the map yet.`);
+      sh({ type: 'ZIP_RESULT', served: false, advance: false });
       go('waitlist');
     } catch {
       setError('We could not check that just now. Please try again.');
@@ -453,6 +494,7 @@ export default function BookingFlow(props: Props) {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || 'Could not load days');
       setDates(j.dates);
+      sh({ type: 'DATES', count: Array.isArray(j.dates) ? j.dates.length : 0 });
       if (firstCharge != null && j.first_charge_cents !== firstCharge) {
         // The server re-prices from its own rows; the page must never win that argument.
         console.warn('price mismatch between page and server', j.first_charge_cents, firstCharge);
@@ -461,6 +503,7 @@ export default function BookingFlow(props: Props) {
       setError((e as Error).message);
       setDatesFailed(true);
       setDates([]);
+      sh({ type: 'DATES', count: 0 });
     }
   }
   useEffect(() => { if (step === 'day') loadDates(); }, [step]);
@@ -470,8 +513,55 @@ export default function BookingFlow(props: Props) {
   // 100% - a funnel that cannot show a drop-off is not measuring one.
   useEffect(() => {
     if (step !== 'price' || priceSeen == null) return;
-    track('price', { price_cents_seen: priceSeen, package_id: pkg?.id ?? null, service_slug: service, lane: isOneTime ? 'onetime' : null });
-  }, [step, priceSeen]);
+    track('price', {
+      price_cents_seen: priceSeen, package_id: pkg?.id ?? null, service_slug: service,
+      lane: isOneTime ? 'onetime' : null,
+      last_cleaned: lastCleaned || null, surcharge_cents: surchargeCents,
+    });
+  }, [step, priceSeen, lastCleaned, surchargeCents]);
+
+  // DAY, DETAILS AND REVIEW ARE STEPS TOO (2026-12-11). Before this the row kept the last write,
+  // so a session that went price -> zip -> day read as `zip`, and a session that reached review
+  // was indistinguishable from one that stopped at details. The server now keeps the furthest
+  // step by rank; these three effects are what give it a day, a details and a review to keep.
+  useEffect(() => {
+    if (step !== 'day') return;
+    track('day', { price_cents_seen: priceSeen, package_id: pkg?.id ?? null, service_slug: service, lane: isOneTime ? 'onetime' : null });
+  }, [step]);
+
+  useEffect(() => {
+    if (step !== 'review') return;
+    track('review', {
+      price_cents_seen: priceSeen, package_id: pkg?.id ?? null, service_slug: service,
+      lane: isOneTime ? 'onetime' : lane, name: name || null, email: email || null, phone: phone || null,
+      sms_consent: smsConsent, last_cleaned: lastCleaned || null, surcharge_cents: surchargeCents,
+    });
+  }, [step]);
+
+  /**
+   * THE CONTACT TYPED ON DETAILS, SAVED BEFORE THEY BOOK. 34 of 37 priced sessions left no email
+   * or phone at all, so an abandoned booking could not get one follow-up. The effect fires as
+   * the details screen is reached and again at most once per 800ms while it is being typed;
+   * `track()` upserts the same row, and the `booking.details_seen` event is written once. The
+   * visible sentence under the fields says what they are used for, and SMS stays behind the
+   * separate consent tick.
+   */
+  const detailsTrackedAt = useRef(0);
+  useEffect(() => {
+    if (step !== 'details') return;
+    // 2.5s, not 0.8s: the track endpoint's budget is 120 calls/hour per IP, and a fast typist
+    // at 0.8s would spend most of it on one session. The submit handler still writes the final
+    // values immediately, so an abandoned form keeps whatever was typed before the last pause.
+    const wait = Math.max(0, 2500 - (Date.now() - detailsTrackedAt.current));
+    const t = setTimeout(() => {
+      detailsTrackedAt.current = Date.now();
+      track('details', {
+        name: name || null, email: email || null, phone: phone || null, sms_consent: smsConsent,
+        last_cleaned: lastCleaned || null, surcharge_cents: surchargeCents,
+      });
+    }, wait);
+    return () => clearTimeout(t);
+  }, [step, name, email, phone, smsConsent]);
 
   // Lane B's first charge is the day after the first visit, and the customer is shown the DATE.
   // The offset is the setting the server uses, never a literal.
@@ -493,10 +583,16 @@ export default function BookingFlow(props: Props) {
         body: JSON.stringify({
           address: address || `ZIP ${zip}`, city, postal_code: zip,
           package_id: pkg?.id ?? '', tier_id: pkg ? '' : tierId,
-          extra_tier_ids: extraTierIds, with_package_ids: withPackageIds, last_cleaned: lastCleaned,
-          lane: isOneTime || (quote && quote.ok && quote.extrasCents) ? 'prepay' : lane, session_id: idem.current,
+          extra_tier_ids: extraTierIds, with_package_ids: withPackageIds, last_cleaned: b.lastCleaned,
+          lane, session_id: idem.current,
           start_date: startDate, name, email, phone, gate_code: gate, access_notes: notes,
-          source: document.referrer ? new URL(document.referrer).pathname : '/book',
+          // WHERE THIS PAYMENT CAME FROM (2026-12-11). `source` is the referrer host or the
+          // reserved `gbp-book`; `entry` is the page the session landed on; `ga_client_id` joins
+          // the payment to its GA4 session. All three go into Checkout metadata server-side.
+          source: sessionSource(),
+          entry: entryPage(),
+          ga_client_id: gaClientId(),
+          ga_session_id: gaSessionId(),
           // The key names the selection too: a customer who backs out of Stripe, changes what they
           // want and pays again must get a new checkout, not the old session at the old price.
           idempotency_key: `${idem.current}:${[pkg?.id, tierId, ...extraTierIds, ...withPackageIds, lane, startDate, name, email, phone, address, zip, gate, notes, lastCleaned].join('|').replace(/-/g, '').split('').reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7).toString(36)}`,
@@ -509,8 +605,8 @@ export default function BookingFlow(props: Props) {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || 'Something went wrong. Please try again.');
       gaLead(j.mode === 'checkout' ? 'booking' : 'booking_request');
-      if (j.mode === 'checkout' && j.url) { window.location.href = j.url; return; }
-      if (j.mode === 'request') { setRequestInfo({ start: j.start_label }); sessionStorage.removeItem(STORE); go('request'); }
+      if (j.mode === 'checkout' && j.url) { sh({ type: 'CHECKED_OUT', mode: 'checkout' }); window.location.href = j.url; return; }
+      if (j.mode === 'request') { sh({ type: 'CHECKED_OUT', mode: 'request' }); setRequestInfo({ start: j.start_label }); sessionStorage.removeItem(STORE); go('request'); }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -528,6 +624,7 @@ export default function BookingFlow(props: Props) {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || 'Please try again.');
       gaLead('waitlist');
+      sh({ type: 'JOINED' });
       go('waitlisted');
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
@@ -604,6 +701,7 @@ export default function BookingFlow(props: Props) {
                     <Choice key={s.slug} selected={service === s.slug} badge={s.slug === 'weekly-pooper-scooper-service' ? 'Most popular' : undefined}
                       onClick={() => {
                         setService(s.slug); setPackageId(''); setTierId(''); setAddPlans([]); setAddOns([]); setWantAddOn(''); setWantSet([]); setLastCleaned(''); setDeepClean('');
+                        sh({ type: 'PICK_SERVICE', slug: s.slug, quote: shape === 'quote' });
                         if (shape === 'quote') { window.location.href = `/custom-quote?service=${s.slug}`; return; }
                         go('size');
                       }}>
@@ -625,7 +723,7 @@ export default function BookingFlow(props: Props) {
                 })}
                 {(catalog.bundles ?? []).map((b) => (
                   <Choice key={b.slug} data-bundle={b.slug}
-                    onClick={() => { setService(b.base_slug); setPackageId(''); setTierId(''); setAddPlans([]); setAddOns([]); setWantAddOn(''); setWantSet(b.members); setLastCleaned(''); setDeepClean(''); go('size'); }}>
+                    onClick={() => { sh({ type: 'PICK_SERVICE', slug: b.base_slug, quote: false }); setService(b.base_slug); setPackageId(''); setTierId(''); setAddPlans([]); setAddOns([]); setWantAddOn(''); setWantSet(b.members); setLastCleaned(''); setDeepClean(''); go('size'); }}>
                     <span className="block text-lg font-semibold text-forest-900">{b.name}</span>
                     <span className="mt-1 block text-base text-ink-500">{b.customer_line}</span>
                   </Choice>
@@ -634,7 +732,7 @@ export default function BookingFlow(props: Props) {
                   const low = catalog.tiers.filter((t) => t.service_slug === a.slug && t.price_cents).sort((x, y) => (x.price_cents ?? 0) - (y.price_cents ?? 0))[0];
                   return (
                     <Choice key={a.slug} selected={wantAddOn === a.slug}
-                      onClick={() => { setService(a.related_slugs[0]); setPackageId(''); setTierId(''); setAddPlans([]); setAddOns([]); setWantAddOn(a.slug); setLastCleaned(''); setDeepClean(''); go('size'); }}>
+                      onClick={() => { setService(a.related_slugs[0]); setPackageId(''); setTierId(''); setAddPlans([]); setAddOns([]); setWantAddOn(a.slug); setLastCleaned(''); setDeepClean(''); sh({ type: 'PICK_SERVICE', slug: a.related_slugs[0], quote: false }); go('size'); }}>
                       <span className="flex items-start justify-between gap-4">
                         <span>
                           <span className="block text-lg font-semibold text-forest-900">{a.name}</span>
@@ -655,7 +753,7 @@ export default function BookingFlow(props: Props) {
               <div className="grid grid-cols-2 gap-3">
                 {shapeOf(service) === 'recurring' && pkgs.map((p) => (
                   <Choice key={p.id} selected={packageId === p.id} badge={p.featured ? 'Most booked' : undefined}
-                    onClick={() => { setPackageId(p.id); setTierId(''); go('price'); }}>
+                    onClick={() => { setPackageId(p.id); setTierId(''); sh({ type: 'PICK_PACKAGE', id: p.id }); go('price'); }}>
                     <span className="block text-lg font-semibold text-forest-900">{p.short_label}</span>
                     <span className="mt-1 block text-base text-ink-500">{formatCents(weeklyCents(p))}/week · {formatCents(p.monthly_price_cents)}/month</span>
                   </Choice>
@@ -666,8 +764,8 @@ export default function BookingFlow(props: Props) {
                   return (
                     <Choice key={t.id} selected={tierId === t.id}
                       onClick={() => {
-                        if (quoteOnly) { window.location.href = `/custom-quote?service=${service}&size=${encodeURIComponent(t.label)}${zip ? `&zip=${zip}` : ''}`; return; }
-                        setTierId(t.id); setPackageId(''); go('price');
+                        if (quoteOnly) { sh({ type: 'QUOTE_EXIT' }); window.location.href = `/custom-quote?service=${service}&size=${encodeURIComponent(t.label)}${zip ? `&zip=${zip}` : ''}`; return; }
+                        setTierId(t.id); setPackageId(''); sh({ type: 'PICK_TIER', id: t.id }); go('price');
                       }}>
                       <span className="block text-lg font-semibold text-forest-900">{t.label}</span>
                       <span className="mt-1 block text-base text-ink-500">{quoteOnly ? 'Get a quote' : formatCents(p.cents)}</span>
@@ -678,14 +776,14 @@ export default function BookingFlow(props: Props) {
                   const t = catalog.tiers.find((x) => x.id === p.tier_id);
                   return t && tierPrice(t).kind === 'price' ? (
                     <Choice key={`once-${t.id}`} selected={tierId === t.id}
-                      onClick={() => { setTierId(t.id); setPackageId(''); go('price'); }}>
+                      onClick={() => { setTierId(t.id); setPackageId(''); sh({ type: 'PICK_TIER', id: t.id }); go('price'); }}>
                       <span className="block text-lg font-semibold text-forest-900">Just one visit</span>
                       <span className="mt-1 block text-base text-ink-500">{formatCents(t.price_cents ?? 0)}</span>
                     </Choice>
                   ) : null;
                 })}
                 {shapeOf(service) === 'recurring' && catalog.tiers.filter((t) => t.service_slug === service && t.requires_quote).map((t) => (
-                  <Choice key={t.id} onClick={() => { window.location.href = `/custom-quote?service=${service}&size=${encodeURIComponent(t.label)}${zip ? `&zip=${zip}` : ''}`; }}>
+                  <Choice key={t.id} onClick={() => { sh({ type: 'QUOTE_EXIT' }); window.location.href = `/custom-quote?service=${service}&size=${encodeURIComponent(t.label)}${zip ? `&zip=${zip}` : ''}`; }}>
                     <span className="block text-lg font-semibold text-forest-900">{t.label}</span>
                     <span className="mt-1 block text-base text-ink-500">Bigger job: we'll quote it</span>
                   </Choice>
@@ -793,7 +891,7 @@ export default function BookingFlow(props: Props) {
                         <div className="mt-2 flex flex-wrap gap-2">
                           {r.plans.map((p) => {
                             const on = addPlans.includes(p.id);
-                            return <button key={p.id} type="button" aria-pressed={on} onClick={() => setAddPlans(on ? [] : [p.id])}
+                            return <button key={p.id} type="button" aria-pressed={on} onClick={() => { sh({ type: 'SET_FOLLOW', id: p.id }); setAddPlans((a) => toggledFollow(a, p.id)); }}
                               className={`rounded-md border px-3 py-2 text-base font-medium transition duration-fast ${on ? 'border-forest-600 bg-forest-600 text-white' : 'border-line-strong bg-paper text-forest-800 hover:border-forest-400'}`}>{p.short_label} · {formatCents(weeklyCents(p))}/week</button>;
                           })}
                         </div>
@@ -810,12 +908,12 @@ export default function BookingFlow(props: Props) {
               )}
 
               {/* Add-on attach happens HERE, not after (P14 §A2 lever 3). */}
-              {service === 'weekly-pooper-scooper-service' && deepTiers.length > 0 && (
+              {service === CATCH_UP_SERVICE && deepTiers.length > 0 && (
                 <fieldset className="mt-8">
                   <legend className="text-lg font-semibold text-forest-900">When was the yard last cleaned?</legend>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {LAST_CLEANED.map((o) => (
-                      <button key={o.key} type="button" aria-pressed={lastCleaned === o.key} onClick={() => { setLastCleaned(o.key); if (o.key === 'this_week' || o.key === 'two_weeks') setDeepClean(''); }}
+                      <button key={o.key} type="button" aria-pressed={lastCleaned === o.key} onClick={() => { sh({ type: 'ANSWER_LAST', key: o.key }); setLastCleaned(o.key); if (o.key === 'this_week' || o.key === 'two_weeks') setDeepClean(''); }}
                         className={`rounded-md border px-4 py-2.5 text-base font-medium transition duration-fast ${lastCleaned === o.key ? 'border-forest-600 bg-forest-600 text-white' : 'border-line-strong bg-paper text-forest-800 hover:border-forest-400'}`}>{o.label}</button>
                     ))}
                   </div>
@@ -855,7 +953,7 @@ export default function BookingFlow(props: Props) {
                         {deepTiers.map((t: Tier) => {
                           const p = tierPrice(t);
                           return (
-                            <button key={t.id} type="button" aria-pressed={deepClean === t.id} onClick={() => setDeepClean(deepClean === t.id ? '' : t.id)}
+                            <button key={t.id} type="button" aria-pressed={deepClean === t.id} onClick={() => { sh({ type: 'SET_DEEP', id: t.id }); setDeepClean(deepClean === t.id ? '' : t.id); }}
                               className={`rounded-md border p-3 text-left text-base transition duration-fast ${deepClean === t.id ? 'border-forest-600 bg-paper ring-2 ring-forest-600' : 'border-line-strong bg-paper hover:border-forest-400'}`}>
                               <span className="block font-semibold text-forest-900">+ {p.kind === 'quote' ? 'Quote' : formatCents(p.cents)}</span>
                               <span className="block text-sm text-ink-500">{t.label}</span>
@@ -863,7 +961,7 @@ export default function BookingFlow(props: Props) {
                           );
                         })}
                       </div>
-                      <button type="button" className="mt-3 text-sm font-medium text-forest-700 underline underline-offset-4" onClick={() => setDeepClean('')}>No thanks, just weekly</button>
+                      <button type="button" className="mt-3 text-sm font-medium text-forest-700 underline underline-offset-4" onClick={() => { sh({ type: 'SET_DEEP', id: '' }); setDeepClean(''); }}>No thanks, just weekly</button>
                     </div>
                   )}
                 </fieldset>
@@ -871,11 +969,11 @@ export default function BookingFlow(props: Props) {
 
               {/* THE TWO LANES (P16 §5). Prepay is the default; pay-after is what keeps faith with
                   the "No credit card required" this site has promised for years. */}
-              {!isOneTime && payAfterOffered && quote && quote.ok && !quote.extrasCents && (
+              {b.canPayAfter && quote && quote.ok && (
                 <fieldset className="mt-8">
                   <legend className="text-lg font-semibold text-forest-900">How would you like to start?</legend>
                   <div className="mt-3 grid gap-3">
-                    <Choice selected={lane === 'prepay'} onClick={() => { setLane('prepay'); track('lane', { lane: 'prepay', price_cents_seen: priceSeen }); }}>
+                    <Choice selected={lane === 'prepay'} onClick={() => { sh({ type: 'SET_LANE', lane: 'prepay' }); setLane('prepay'); track('lane', { lane: 'prepay', price_cents_seen: priceSeen }); }}>
                       <span className="flex items-center justify-between gap-4">
                         <span>
                           <span className="block text-lg font-semibold text-forest-900">Start now</span>
@@ -883,7 +981,7 @@ export default function BookingFlow(props: Props) {
                         </span>
                       </span>
                     </Choice>
-                    <Choice selected={lane === 'payafter'} onClick={() => { setLane('payafter'); track('lane', { lane: 'payafter', price_cents_seen: priceSeen }); }}>
+                    <Choice selected={lane === 'payafter'} onClick={() => { sh({ type: 'SET_LANE', lane: 'payafter' }); setLane('payafter'); track('lane', { lane: 'payafter', price_cents_seen: priceSeen }); }}>
                       <span className="block text-lg font-semibold text-forest-900">Pay after my first visit</span>
                       <span className="mt-1 block text-base text-ink-500">
                         Card saved, nothing charged{startDate ? ` until ${niceDate(firstChargeOn)}` : ' until the day after your first visit'}
@@ -894,7 +992,7 @@ export default function BookingFlow(props: Props) {
               )}
 
               <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
-                <Primary disabled={lastCleanedAsked && !lastCleaned} onClick={() => go(city ? 'day' : 'zip')}>
+                <Primary disabled={lastCleanedAsked && !lastCleaned} onClick={() => { sh({ type: 'CONTINUE' }); go(city ? 'day' : 'zip'); }}>
                   {isOneTime ? 'Choose my day' : 'Choose my start day'}
                 </Primary>
                 <p className="text-sm text-ink-500" role="status">{lastCleanedAsked && !lastCleaned ? 'Tell us when the yard was last cleaned to see your first price.' : 'Nothing is charged yet.'}</p>
@@ -919,7 +1017,7 @@ export default function BookingFlow(props: Props) {
                 <div className="rounded-lg border border-line bg-paper p-6">
                   <p className="text-lg text-forest-900">Our routes there are full for the next two weeks.</p>
                   <p className="mt-2 text-base text-ink-700">Join the waitlist and we'll let you know the moment a day opens.</p>
-                  <button type="button" className="btn-secondary mt-4" onClick={() => go('waitlist')}>Join the waitlist</button>
+                  <button type="button" className="btn-secondary mt-4" onClick={() => { sh({ type: 'GO_WAITLIST' }); go('waitlist'); }}>Join the waitlist</button>
                 </div>
               )}
               {dates && dates.length > 0 && (
@@ -928,6 +1026,7 @@ export default function BookingFlow(props: Props) {
                     <Choice key={d.date} selected={startDate === d.date} onClick={() => {
                       if (d.full) return;
                       setStartDate(d.date);
+                      sh({ type: 'PICK_DAY' });
                       if (isOneTime) track('onetime', { price_cents_seen: priceSeen, service_slug: service, lane: 'onetime' });
                       go('details');
                     }}>
@@ -941,7 +1040,14 @@ export default function BookingFlow(props: Props) {
           )}
 
           {step === 'details' && (
-            <form onSubmit={(e) => { e.preventDefault(); go('review'); }}>
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              // The final values, written before the review screen so an abandoned review still
+              // has a contact. Same row, same event; `track()` dedupes the event and upserts.
+              track('details', { name: name || null, email: email || null, phone: phone || null, sms_consent: smsConsent, last_cleaned: lastCleaned || null, surcharge_cents: surchargeCents });
+              sh({ type: 'SUBMIT' });
+              go('review');
+            }}>
               <Heading sub="So we can confirm your booking and send your first-visit reminder.">Almost done</Heading>
               <div className="grid gap-5">
                 <div><label htmlFor="bk-name" className="field-label">Your name</label><input id="bk-name" className="field" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} /></div>
@@ -952,6 +1058,20 @@ export default function BookingFlow(props: Props) {
                   <div><label htmlFor="bk-email" className="field-label">Email</label><input id="bk-email" type="email" className="field" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></div>
                   <div><label htmlFor="bk-phone" className="field-label">Mobile phone</label><input id="bk-phone" type="tel" className="field" autoComplete="tel" required minLength={10} value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
                 </div>
+                {/*
+                  WHAT THE CONTACT IS FOR, before it is typed. The email confirms the booking and,
+                  if the booking is abandoned after a price, is used for one follow-up. The phone
+                  is used for the booking; SMS marketing needs the separate tick below.
+                */}
+                <p className="text-sm text-ink-500" data-contact-use>
+                  We use your email and phone only to confirm this booking and send your first-visit
+                  reminder. If you leave before paying, we may email you once. We never sell them.
+                </p>
+                <label className="flex cursor-pointer items-start gap-3 text-base text-ink-700" data-sms-consent>
+                  <input type="checkbox" checked={smsConsent} onChange={(e) => setSmsConsent(e.target.checked)}
+                    className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded-sm border-line-strong text-forest-600 focus-visible:shadow-focus" />
+                  <span>Text me at this number about this booking. Optional — we will not text you otherwise.</span>
+                </label>
                 <details className="rounded-lg border border-line bg-paper p-4" data-optional-details>
                   <summary className="cursor-pointer text-base font-medium text-forest-800">Add a gate code or a note (optional)</summary>
                   <div className="mt-4 space-y-5">
@@ -1033,6 +1153,7 @@ export default function BookingFlow(props: Props) {
                       checked={agreed}
                       onChange={(e) => {
                         setAgreed(e.target.checked);
+                        sh({ type: 'AGREE', on: e.target.checked });
                         if (e.target.checked) track('consent.recorded', { lane, price_cents_seen: priceSeen });
                       }}
                       className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded-sm border-line-strong text-forest-600 focus-visible:shadow-focus"

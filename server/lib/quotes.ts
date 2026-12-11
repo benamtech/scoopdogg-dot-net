@@ -603,7 +603,7 @@ async function depositCheckout(q: Queryable, qt: QuoteRow, lead: Record<string, 
     customerId: scust,
     amountCents: qt.deposit_cents,
     lineItems: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: qt.deposit_cents, product_data: { name: `Deposit — quote #${qt.number}${qt.title ? `: ${qt.title}` : ''}` } } }],
-    metadata: { quote_id: qt.id, kind: 'quote_deposit', subscription_id: qt.subscription_id },
+    metadata: { quote_id: qt.id, kind: 'quote_deposit', subscription_id: qt.subscription_id, source: 'quote', entry: '/custom-quote' },
     submitMessage: balance > 0 ? `The ${money(balance)} balance is charged to this card when the work is done.` : 'This pays the job in full.',
     successUrl: `${base}/quote/${lead.request_token}?paid={CHECKOUT_SESSION_ID}`,
     cancelUrl: `${base}/quote/${lead.request_token}`,
@@ -722,7 +722,7 @@ export async function completeQuoteJob(q: Queryable, quoteId: string, opts: { by
       intent = await chargeSavedCard({
         mode, customerId: qt.stripe_customer_id, paymentMethodId: qt.payment_method_id, amountCents: balance,
         description: `Balance on quote #${qt.number}${qt.title ? ` — ${qt.title}` : ''}`,
-        metadata: { quote_id: qt.id, kind: 'quote_balance', subscription_id: qt.subscription_id },
+        metadata: { quote_id: qt.id, kind: 'quote_balance', subscription_id: qt.subscription_id, source: 'quote', entry: '/custom-quote' },
         idempotencyKey: `quote-balance-${qt.id}-${balance}`,
       });
     } catch (e) {
@@ -741,7 +741,7 @@ export async function completeQuoteJob(q: Queryable, quoteId: string, opts: { by
   const session = await chargeOnce({
     mode, customerId: scust, amountCents: balance,
     lineItems: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: balance, product_data: { name: `Balance — quote #${qt.number}${qt.title ? `: ${qt.title}` : ''}` } } }],
-    metadata: { quote_id: qt.id, kind: 'quote_balance', subscription_id: qt.subscription_id },
+    metadata: { quote_id: qt.id, kind: 'quote_balance', subscription_id: qt.subscription_id, source: 'quote', entry: '/custom-quote' },
     submitMessage: 'Thank you for choosing Scoop Dogg.',
     successUrl: `${opts.base}/quote/${lead.request_token}?paid={CHECKOUT_SESSION_ID}`,
     cancelUrl: `${opts.base}/quote/${lead.request_token}`,
