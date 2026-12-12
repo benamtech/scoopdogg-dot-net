@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Export Scoop Dogg's Search Console and GA4 baseline into data/ (lead-only: needs gcloud impersonation)."""
-import json, os, subprocess, urllib.request, urllib.error, sys, pathlib, datetime
+import json, os, subprocess, time, urllib.request, urllib.error, sys, pathlib, datetime
 OUT = pathlib.Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 # GitHub Actions gets the token from google-github-actions/auth (WIF); the laptop impersonates.
 try:
@@ -12,13 +12,19 @@ except Exception as e:
     print(f"NO GOOGLE TOKEN: {str(e).splitlines()[0][:160] if str(e) else type(e).__name__}", file=sys.stderr)
     sys.exit(1)
 errors = []
+TRANSIENT = {429, 500, 502, 503, 504}
+
 def post(url, body):
     r = urllib.request.Request(url, json.dumps(body).encode(), {"Authorization": f"Bearer {tok}", "content-type": "application/json"})
-    try:
-        return json.load(urllib.request.urlopen(r))
-    except urllib.error.HTTPError as e:
-        errors.append(e.code)
-        return {}
+    for attempt in (1, 2):
+        try:
+            return json.load(urllib.request.urlopen(r))
+        except urllib.error.HTTPError as e:
+            if e.code in TRANSIENT and attempt == 1:
+                time.sleep(2)
+                continue
+            errors.append(e.code)
+            return {}
 GSC = "https://searchconsole.googleapis.com/webmasters/v3/sites/sc-domain%3Ascoopdogg.net/searchAnalytics/query"
 end = (datetime.date.today() - datetime.timedelta(days=2)).isoformat()
 start = (datetime.date.today() - datetime.timedelta(days=480)).isoformat()

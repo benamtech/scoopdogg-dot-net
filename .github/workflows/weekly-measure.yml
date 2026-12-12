@@ -21,6 +21,10 @@ on:
         description: 'USD cap for the run'
         default: '1.50'
         required: false
+      smoke:
+        description: 'Cheap smoke run: 1 prompt, 1 run, 1 city, 1 query'
+        type: boolean
+        default: false
 
 permissions:
   contents: read    # the site repo is public and read-only for this job
@@ -39,6 +43,7 @@ jobs:
     env:
       DATE: ${{ inputs.date || '' }}
       BUDGET: ${{ inputs.budget || '1.50' }}
+      SMOKE: ${{ inputs.smoke || 'false' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,8 +52,14 @@ jobs:
 
       - name: Resolve the week label
         run: |
-          if [ -z "$DATE" ]; then echo "DATE=$(date -u +%F)" >> "$GITHUB_ENV"; fi
-          echo "week: $DATE (budget $BUDGET)"
+          if [ -z "$DATE" ]; then DATE="$(date -u +%F)"; fi
+          echo "DATE=$DATE" >> "$GITHUB_ENV"
+          if [ "$SMOKE" = "true" ]; then
+            echo "RUN_LABEL=smoke-$DATE" >> "$GITHUB_ENV"
+          else
+            echo "RUN_LABEL=$DATE" >> "$GITHUB_ENV"
+          fi
+          echo "week: $DATE (budget $BUDGET, smoke $SMOKE, run label $([ "$SMOKE" = "true" ] && echo smoke-$DATE || echo $DATE))"
 
       - uses: actions/setup-python@v5
         with:
@@ -86,7 +97,14 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
-        run: python3 tools/weekly/run.py --date "$DATE" --budget "$BUDGET"
+        run: |
+          if [ "$SMOKE" = "true" ]; then
+            python3 tools/weekly/run.py --date "$DATE" --budget "$BUDGET" --smoke 1 \
+              --out "data/weekly/$RUN_LABEL" --report "reports/weekly-$RUN_LABEL.md"
+          else
+            python3 tools/weekly/run.py --date "$DATE" --budget "$BUDGET" \
+              --out "data/weekly/$RUN_LABEL" --report "reports/weekly-$RUN_LABEL.md"
+          fi
 
       - name: Publish to the private measurements repo
         if: always()
@@ -113,32 +131,46 @@ jobs:
           fi
           cd /tmp/measurements
           git checkout -B main
-          mkdir -p "data/weekly/$DATE" reports
-          if [ -d "$GITHUB_WORKSPACE/data/weekly/$DATE" ]; then
-            cp -R "$GITHUB_WORKSPACE/data/weekly/$DATE/." "data/weekly/$DATE/"
+          mkdir -p "data/weekly/$RUN_LABEL" reports
+          if [ -d "$GITHUB_WORKSPACE/data/weekly/$RUN_LABEL" ]; then
+            cp -R "$GITHUB_WORKSPACE/data/weekly/$RUN_LABEL/." "data/weekly/$RUN_LABEL/"
           fi
-          if [ -f "$GITHUB_WORKSPACE/reports/weekly-$DATE.md" ]; then
-            cp "$GITHUB_WORKSPACE/reports/weekly-$DATE.md" reports/
+          if [ -f "$GITHUB_WORKSPACE/reports/weekly-$RUN_LABEL.md" ]; then
+            cp "$GITHUB_WORKSPACE/reports/weekly-$RUN_LABEL.md" reports/
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then echo "no measurement change"; exit 0; fi
-          git commit -m "weekly measurement $DATE"
-          git push origin HEAD:main
+          git commit -m "weekly measurement $RUN_LABEL"
+          pushed=0
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then pushed=1; break; fi
+            echo "push failed (attempt $attempt); retrying in $((attempt * 5))s"
+            sleep $((attempt * 5))
+          done
+          if [ "$pushed" != "1" ]; then echo "::error::could not push the measurement"; exit 1; fi
 
       - name: Fail when a surface failed
         if: always()
         run: |
-          python3 - "$DATE" <<'PY'
+          python3 - "$RUN_LABEL" <<'PY'
           import json, os, sys
-          date = sys.argv[1]
-          path = f"data/weekly/{date}/status.json"
+          label = sys.argv[1]
+          path = f"data/weekly/{label}/status.json"
           if not os.path.exists(path):
               print("no status.json; the run did not complete")
               sys.exit(1)
           status = json.load(open(path))
-          bad = [k for k, v in (status.get("surfaces") or {}).items() if v.get("status") == "failed"]
-          print("failed surfaces:", bad or "none")
+          surfaces = status.get("surfaces") or {}
+          bad = [k for k, v in surfaces.items() if v.get("status") == "failed"]
+          gsc = surfaces.get("gsc") or {}
+          if gsc.get("url_inspection") == "failed":
+              bad.append("gsc.url_inspection")
+          # A skipped surface is only allowed when it was asked for with --skip. A missing
+          # prerequisite in CI (token, DB, treg) must fail the job, not pass quietly.
+          bad += [k for k, v in surfaces.items()
+                  if v.get("status") == "skipped" and v.get("reason") != "--skip"]
+          print("failed:", bad or "none")
           sys.exit(1 if bad else 0)
           PY

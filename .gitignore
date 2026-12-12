@@ -53,3 +53,9 @@ output/
 
 # The dev server's own compiled output (see gates/_compile.mjs on why it is not .gate-build)
 .dev-build/
+
+
+# Weekly measurement output. It is published to the PRIVATE measurements repo, never this
+# public one: data/weekly/ and reports/weekly-*.md.
+data/weekly/
+reports/weekly-*.md
