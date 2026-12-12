@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react';
 import { adminApi, type CustomerRow } from '../../lib/adminApi';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { useAdminAreas } from '../../lib/useAdminAreas';
+import { showsPhone } from '../../shared/contact';
 
 const money = (c: number | null) => (c == null ? '—' : `$${(c / 100).toFixed(0)}`);
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -152,11 +153,14 @@ export default function AdminCustomersPage() {
                 <tbody className="divide-y divide-line">
                   {rows.map((c) => {
                     const s = status(c);
+                    // `customers.phone` holds `email:<address>` for an email-only person: the
+                    // address belongs in the email column, not as a fake number (F19/F25).
+                    const contact = [showsPhone(c.phone) ? c.phone : '', c.email].filter(Boolean).join(' · ');
                     return (
                       <tr key={c.id}>
                         <td className="px-4 py-3">
                           <a className="font-medium text-forest-900 underline" href={`/admin/customers/${c.id}`}>{c.name}</a>
-                          <span className="block text-ink-500">{c.phone}{c.email ? ` · ${c.email}` : ''}</span>
+                          <span className="block text-ink-500">{contact}</span>
                         </td>
                         <td className="px-4 py-3 text-ink-700">{c.address ?? '—'}{c.area_name ? `, ${c.area_name}` : ''}</td>
                         <td className="px-4 py-3 text-ink-700">{c.frequency === 'one_time' ? 'One time' : c.service_weekday == null ? '—' : DAYS[c.service_weekday]}</td>

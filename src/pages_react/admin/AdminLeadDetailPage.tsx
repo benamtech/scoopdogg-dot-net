@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Save } from 'lucide-react';
 import { adminApi, type CustomLead, type RequestPhoto, type QuoteSummary } from '../../lib/adminApi';
 import { jobKindLabel } from '../../shared/quote-contract';
-import { isDialable } from '../../shared/contact';
+import { isDialable, showsPhone } from '../../shared/contact';
 import { money } from '../../shared/quote-math';
 import { serviceLabel } from '../../lib/serviceLabel';
 import type { Lead, LeadStatus } from '../../lib/types';
@@ -129,7 +129,7 @@ export default function AdminLeadDetailPage() {
             </div>
 
             <InfoRow label="Email" value={lead.email} />
-            <InfoRow label="Phone" value={isDialable(lead.phone) ? lead.phone : undefined} />
+            <InfoRow label="Phone" value={showsPhone(lead.phone) ? lead.phone : undefined} />
             <InfoRow label="Address" value={lead.address} />
             <InfoRow label={/^\d{5}$/.test(lead.city ?? '') ? 'ZIP' : 'City'} value={lead.city} />
             <InfoRow label="Service" value={serviceLabel(lead.service_slug)} />

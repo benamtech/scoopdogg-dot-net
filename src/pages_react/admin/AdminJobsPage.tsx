@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { adminApi, type AdminJob, type JobStage } from '../../lib/adminApi';
 import RecordPayment from '../../components/admin/RecordPayment';
-import { isDialable } from '../../shared/contact';
+import { isDialable, showsPhone } from '../../shared/contact';
 
 const STAGES: { key: JobStage; label: string; hint: string }[] = [
   { key: 'to_schedule', label: 'To schedule', hint: 'Approved and paid what was asked up front. Pick a day.' },
@@ -75,7 +75,7 @@ export default function AdminJobsPage() {
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-base font-semibold text-forest-900">#{j.number} {j.title || 'Custom job'}</p>
-                        <p className="text-sm text-ink-600">{j.name} · {j.address || j.city}</p>
+                        <p className="text-sm text-ink-600">{j.name} · {j.address || j.city}{showsPhone(j.phone) && !isDialable(j.phone) ? ` · ${j.phone}` : ''}</p>
                         <p className="text-sm text-ink-500">
                           {money(j.total_cents)} total
                           {j.deposit_paid_at && j.deposit_cents ? ` · ${money(j.deposit_cents)} deposit paid` : ''}

@@ -192,9 +192,14 @@ async function replayCharge(q: Queryable, lead: Record<string, any>, base: strin
     `select * from quotes where lead_id = $1 and state <> 'draft' order by number desc limit 1`, [lead.id]);
   if (!quote) throw new ChargeError('That job is already being saved. Try again in a moment.', 409, 'in_progress');
   const stored = (lead.charge_result ?? {}) as { email?: string };
+  // `pending` is what the first tap wrote before mailing; a process that died between the commit
+  // and the send, or a lost `charge_result` update, is "may not have gone out" — never "none"
+  // (b8-fix3 F27). An older row with no result and an address was given an email too.
+  const mailed = stored.email === 'pending' ? 'unknown'
+    : stored.email ?? (str(lead.email, 200) ? 'unknown' : 'none');
   return {
     lead, quote: quote as QuoteRow, url: `${base}/quote/${lead.request_token}`,
-    sms_href: null as string | null, email: stored.email ?? 'none', number: quote.number as number,
+    sms_href: null as string | null, email: mailed, number: quote.number as number,
     out_of_area: Boolean(lead.out_of_area),
   };
 }
@@ -255,6 +260,11 @@ export async function chargeForJob(
     // A fresh row: the quote is no longer a draft and the lead is 'quoted'.
     const { rows: [quote] } = await c.query(`select * from quotes where id = $1`, [draft.id]);
     const { rows: [freshLead] } = await c.query(`select * from leads where id = $1`, [made.lead.id]);
+    // What the first tap intended to mail, written in the same transaction as the job: if the
+    // process dies between this commit and the send, the replay must not claim "no email was
+    // given" (b8-fix3 F27). `pending` means "may not have gone out", never "sent".
+    await c.query(`update leads set charge_result = $2::jsonb where id = $1`,
+      [made.lead.id, JSON.stringify({ email: str(freshLead?.email, 200) ? 'pending' : 'none', number: quote.number })]);
     return { sent, quote, lead: freshLead ?? made.lead, out_of_area: made.out_of_area } as const;
   });
   if ('replay' in done) return done.replay;

@@ -2,7 +2,7 @@
  * A particular job can be quoted, approved and paid for — deposit and balance — with AMTECH's fee
  * on both, and California's rules on install work hold at every step.
  *
- *   node gates/quote-rail.mjs [--static]
+ *   node gates/quote-rail.mjs [--static] [--concurrency]
  *
  * WHAT IT RUNS. Every transition in server/lib/quotes.ts, through the shipped functions, with this
  * gate's own client inside a transaction that is always rolled back — so no lead, quote, customer
@@ -10,6 +10,12 @@
  * test card in a headless browser, then the balance charged off-session to the card that deposit
  * saved. Each fee is compared with the platform's own ApplicationFee object, a different path to
  * the same fact.
+ *
+ * SECTION J IS OPT-IN. Three charges at once on the real three-connection pool is the one case
+ * that cannot run inside the rolled-back transaction (its whole point is three separate commits).
+ * It runs only with `--concurrency` and only when `DATABASE_URL` points at this machine. Even then
+ * its `events` rows stay, because events is append-only by trigger: the gate counts them and says
+ * so. Without the flag, a second run leaves the row counts exactly as the first did.
  *
  * WHAT IT DOES NOT TOUCH. Mail goes to Resend's sandbox (SD_FORCE_DEMO with a resend.dev address),
  * never to the owner or a person, and the outbox rows it leaves are counted and removed. The
@@ -31,6 +37,14 @@ const STAMP = Date.now().toString().slice(-8);
 process.env.SD_FORCE_DEMO = '1';
 process.env.SD_DEMO_ADDRESS = `delivered+sd-quote-rail-${STAMP}@resend.dev`;
 const LIVE = !process.argv.includes('--static');
+// Section J commits on the real pool; it is opt-in and refused off this machine (b8-fix3 F24).
+const CONCURRENCY = process.argv.includes('--concurrency');
+const LOCAL_DB = (() => {
+  try {
+    const host = new URL(process.env.DATABASE_URL).hostname;
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  } catch { return false; }
+})();
 
 let pass = 0, fail = 0, skip = 0;
 const ok = (w, d = '') => { pass++; console.log(`  PASS  ${w}${d ? ` — ${d}` : ''}`); };
@@ -540,10 +554,17 @@ try {
   // of the pool's three connections while waiting for another (the settings read, the outbox
   // write, the provider call). Three at once stalled for 8 s and answered 500. These three run on
   // `db()`, the real pool, with no mode passed — the handler passes none either, so the mode is
-  // read the way production reads it — and they commit: the finally removes their rows by
-  // request-key prefix.
+  // read the way production reads it.
+  //
+  // This is the one section that commits, so it is opt-in and local-only (b8-fix3 F24): the gate's
+  // promise is that nothing outlives it, and `events` cannot be deleted. Without `--concurrency`
+  // it is skipped and the row counts are unchanged run to run.
   console.log('\nJ. three charges at once on the three-connection pool');
-  {
+  if (!CONCURRENCY) {
+    skipped('three charges at once on the pool', 'opt in with --concurrency on a local database; it commits, and its events rows are append-only');
+  } else if (!LOCAL_DB) {
+    skipped('three charges at once on the pool', 'refused: DATABASE_URL is not this machine, and this case commits');
+  } else {
     const { db } = await import(p('server/lib/db.js'));
     pool = db();
     const started = Date.now();
@@ -560,24 +581,31 @@ try {
 } finally {
   await c.query('rollback').catch(() => {});
   // The pool-based F17 case commits its rows; remove them by the prefix its request keys carry.
+  // Its `events` rows cannot be removed — `events` is append-only by trigger — so they are counted
+  // and named here rather than deleted by a statement that always fails (b8-fix3 F24).
   if (pool) {
     const { rows: made } = await pool.query(
       `select id, customer_id from leads where request_key like $1`, [`gate-pool-${STAMP}-%`]).catch(() => ({ rows: [] }));
+    let eventsLeft = 0;
     if (made.length) {
       const ids = made.map((r) => r.id);
       const custs = [...new Set(made.map((r) => r.customer_id).filter(Boolean))];
+      eventsLeft += Number((await pool.query(
+        `select count(*)::int n from events where subject_kind = 'quote' and subject_id in (select id from quotes where lead_id = any($1::uuid[]))`, [ids]
+      ).catch(() => ({ rows: [{ n: 0 }] }))).rows[0].n);
       await pool.query(`delete from quote_lines where quote_id in (select id from quotes where lead_id = any($1::uuid[]))`, [ids]).catch(() => {});
-      await pool.query(`delete from events where subject_kind = 'quote' and subject_id in (select id from quotes where lead_id = any($1::uuid[]))`, [ids]).catch(() => {});
       await pool.query(`delete from quotes where lead_id = any($1::uuid[])`, [ids]).catch(() => {});
       if (custs.length) {
-        await pool.query(`delete from events where subject_kind = 'subscription' and subject_id in (select id from subscriptions where customer_id = any($1::uuid[]))`, [custs]).catch(() => {});
+        eventsLeft += Number((await pool.query(
+          `select count(*)::int n from events where subject_kind = 'subscription' and subject_id in (select id from subscriptions where customer_id = any($1::uuid[]))`, [custs]
+        ).catch(() => ({ rows: [{ n: 0 }] }))).rows[0].n);
         await pool.query(`delete from subscriptions where customer_id = any($1::uuid[])`, [custs]).catch(() => {});
         await pool.query(`delete from properties where customer_id = any($1::uuid[])`, [custs]).catch(() => {});
       }
       await pool.query(`delete from leads where id = any($1::uuid[])`, [ids]).catch(() => {});
       if (custs.length) await pool.query(`delete from customers where id = any($1::uuid[])`, [custs]).catch(() => {});
     }
-    console.log(`\n  cleanup: ${made.length} pool-charge lead(s) removed`);
+    console.log(`\n  cleanup: ${made.length} pool-charge lead(s) removed; ${eventsLeft} event row(s) stay (append-only)`);
   }
   // Mail went to Resend's sandbox; the outbox rows are this run's and nothing else's.
   const del = await c.query(`delete from outbox where payload::text like $1`, [`%sd-quote-%${STAMP}%`]).catch(() => ({ rowCount: 0 }));

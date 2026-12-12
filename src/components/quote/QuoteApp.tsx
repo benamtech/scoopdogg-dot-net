@@ -262,7 +262,7 @@ export default function QuoteApp({ phone, phoneHref }: { phone: string; phoneHre
               const j = await r.json().catch(() => ({}));
               if (j.checkout_url) window.location.assign(j.checkout_url); else throw new Error(j.error || 'Please text Josue to pay the deposit.');
             } catch (e) { setError((e as Error).message); setBusy(false); }
-          }}>Pay the {money(deposit)} deposit</button>
+          }}>{payInFull ? `Pay ${money(deposit)}` : `Pay the ${money(deposit)} deposit`}</button>
         </Card>
       )}
 

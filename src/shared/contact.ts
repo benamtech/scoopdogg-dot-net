@@ -49,6 +49,41 @@ export function isDialable(phone: unknown): boolean {
   return !raw.toLowerCase().startsWith('email:') && /^\d{10}$/.test(phoneDigits(raw));
 }
 
+/**
+ * True when a stored contact holds something to show as a phone number: not the `email:` key and
+ * not the legacy `'not given'` placeholder. A number that is not ten digits is still shown as
+ * plain text — an extension or a seven-digit local number is a number the owner can read — but
+ * only `isDialable` earns a `tel:` or `sms:` link (b8-fix3 F25).
+ */
+export function showsPhone(phone: unknown): boolean {
+  const raw = String(phone ?? '').trim();
+  const lower = raw.toLowerCase();
+  return raw !== '' && lower !== 'not given' && !lower.startsWith('email:');
+}
+
+/** The three fields that say who a job is for. */
+export type CustomerIdentity = { name: unknown; phone: unknown; email: unknown };
+
+/**
+ * True when the typed contact is still the picked customer (b8-fix3 F23).
+ *
+ * Picking a customer is an explicit statement of who the job is for, and the lead's
+ * `customer_id` makes the deposit Checkout reuse that person's Stripe customer and saved card.
+ * Once the name or email no longer matches the record, the pick is stale: a stranger's job must
+ * not land on it. The phone is compared only when the record has a dialable one — a record whose
+ * phone is a placeholder or a truncated number is corrected by typing a real one for the same
+ * name (b8-fix2 F20), and that is the same person.
+ *
+ * Dropping the id is safe when the contact still matches: the server resolves the customer by
+ * the formatted phone, then the email, before it ever makes a new one.
+ */
+export function sameCustomerIdentity(record: CustomerIdentity, typed: CustomerIdentity): boolean {
+  if (String(record.name ?? '').trim().toLowerCase() !== String(typed.name ?? '').trim().toLowerCase()) return false;
+  if (String(record.email ?? '').trim().toLowerCase() !== String(typed.email ?? '').trim().toLowerCase()) return false;
+  const onFile = isDialable(record.phone) ? phoneDigits(record.phone) : '';
+  return onFile === '' || phoneDigits(typed.phone) === onFile;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** True for a canonical uuid. Postgres casts a malformed one with a 500, so check before the query. */

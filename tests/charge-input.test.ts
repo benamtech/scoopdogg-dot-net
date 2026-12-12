@@ -3,7 +3,7 @@
 // and the screen import the same functions, so a rule that is wrong here is wrong in both.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { customerPhoneKey, formatPhone, isUuid, phoneDigits } from '../src/shared/contact.ts';
+import { customerPhoneKey, formatPhone, isDialable, isUuid, phoneDigits, sameCustomerIdentity, showsPhone } from '../src/shared/contact.ts';
 import { acceptanceTerms, chargeAmountProblem } from '../src/shared/quote-math.ts';
 
 test('a phone is stored one way, so the customer lookup finds the same person', () => {
@@ -67,4 +67,34 @@ test('a job paid in full is approved as one payment, not a deposit and a $0 bala
 
   const none = acceptanceTerms({ businessName: 'Scoop Dogg', number: 1004, totalCents: 5_000, depositCents: 0, isImprovement: false });
   assert.match(none, /I pay \$50 when the work is done/);
+});
+
+test('an email-only customer never fills the phone box, and a short number is still shown', () => {
+  // F22: `customers.phone` holds the email key for an email-only person.
+  assert.equal(isDialable('email:dan81933@example.com'), false);
+  assert.equal(showsPhone('email:dan81933@example.com'), false);
+  assert.equal(showsPhone('not given'), false);
+  assert.equal(showsPhone(''), false);
+  // F25: an extension or a seven-digit number is a number the owner must still read.
+  assert.equal(showsPhone('805 555 0180 ext 12'), true);
+  assert.equal(isDialable('805 555 0180 ext 12'), false);
+  assert.equal(showsPhone('8055550'), true);
+  assert.equal(isDialable('8055550'), false);
+  assert.equal(isDialable('(805) 555-0142'), true);
+});
+
+test('a picked customer keeps the job only while the typed contact is still theirs', () => {
+  const una = { name: 'Una Picked', phone: '(805) 555-0142', email: 'una@example.com' };
+  // The same person, written another way: the pick stands.
+  assert.equal(sameCustomerIdentity(una, { name: 'Una Picked', phone: '8055550142', email: 'UNA@example.com' }), true);
+  // A stranger overtyped over the pick: the job must not stay on Una (F23).
+  assert.equal(sameCustomerIdentity(una, { name: 'Someone Else', phone: '8055550142', email: 'una@example.com' }), false);
+  assert.equal(sameCustomerIdentity(una, { name: 'Una Picked', phone: '8055559999', email: 'una@example.com' }), false);
+  assert.equal(sameCustomerIdentity(una, { name: 'Una Picked', phone: '8055550142', email: 'bob@example.com' }), false);
+  // A truncated or placeholder phone is corrected by typing a real one for the same name (F20).
+  const seven = { name: 'Bea Seven', phone: '8055550', email: '' };
+  assert.equal(sameCustomerIdentity(seven, { name: 'Bea Seven', phone: '8055550190', email: '' }), true);
+  // An email-only pick leaves the phone box empty; that is the same person, not an edit (F22).
+  const dan = { name: 'Digit Dan', phone: 'email:dan81933@example.com', email: 'dan81933@example.com' };
+  assert.equal(sameCustomerIdentity(dan, { name: 'Digit Dan', phone: '', email: 'dan81933@example.com' }), true);
 });

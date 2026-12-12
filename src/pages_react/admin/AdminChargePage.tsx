@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from '
 import AdminLayout from '../../components/admin/AdminLayout';
 import { adminApi, type ChargeForJobResult, type CustomerRow, type RateCard } from '../../lib/adminApi';
 import { chargeAmountProblem, money } from '../../shared/quote-math';
-import { phoneDigits } from '../../shared/contact';
+import { isDialable, phoneDigits, sameCustomerIdentity } from '../../shared/contact';
 
 type Step = 'who' | 'what' | 'send' | 'result';
 type Mode = 'rate' | 'custom' | 'plan';
@@ -98,12 +98,12 @@ export default function AdminChargePage() {
   const [copied, setCopied] = useState(false);
   const [canShare, setCanShare] = useState(false);
   const [origin, setOrigin] = useState('');
-  // One per form submit. A retried Send on a weak phone signal returns the first link instead of
-  // making a second job; any field edited after a send gets a new id, because the same id with a
-  // changed form is a different job (b8-fix F3, b8-fix2 F16).
-  const [requestId, setRequestId] = useState('');
-  // The form the current `requestId` was minted for. Compared before every send.
-  const sentFor = useRef('');
+  // One key per form, for the life of the screen. A retried Send on a weak phone signal returns
+  // the first link instead of making a second job; an edit gets its own key, and editing back to
+  // an earlier form returns that form's job rather than making a third (b8-fix F3, F16, F26).
+  const sentIds = useRef(new Map<string, string>());
+  // The picked customer's record was overtyped, so the job is somebody else (F23).
+  const [pickNote, setPickNote] = useState('');
   // What the ZIP says before the link is made, not after (b8-fix F11).
   const [zipNote, setZipNote] = useState('');
 
@@ -176,17 +176,35 @@ export default function AdminChargePage() {
       ? description.length >= 2 && description.length <= 300 && !amountProblem
       : emailOk(form.email);
 
+  // The picked customer's record, while the typed contact still matches it.
+  const picked = customerId ? (customers ?? []).find((x) => x.id === customerId) ?? null : null;
+
   const pickCustomer = (id: string) => {
     setCustomerId(id);
+    setPickNote('');
     const c = customers?.find((x) => x.id === id);
     if (!c) return;
     setForm({
       name: c.name,
-      phone: /\d/.test(c.phone ?? '') ? c.phone : '',
+      // `customers.phone` holds `email:<address>` for an email-only person: it is not a number
+      // and must never be typed into the phone box (b8-fix3 F22).
+      phone: isDialable(c.phone) ? c.phone : '',
       email: c.email ?? '',
       address: c.address ?? '',
       postal_code: c.postal_code ?? '',
     });
+  };
+
+  // Typing over the name, phone or email after a pick means the job is for somebody else, so the
+  // picked record goes — otherwise the deposit Checkout reuses that person's Stripe customer
+  // (b8-fix3 F23). The address and ZIP may still be the picked property's.
+  const editIdentity = (patch: Partial<typeof form>) => {
+    const next = { ...form, ...patch };
+    setForm(next);
+    if (picked && !sameCustomerIdentity(picked, next)) {
+      setCustomerId('');
+      setPickNote(`The name, phone or email no longer match ${picked.name}, so this job is not attached to their record.`);
+    }
   };
 
   const chooseService = (slug: string) => {
@@ -222,39 +240,41 @@ export default function AdminChargePage() {
   const shownCents = result?.quote.quote.total_cents ?? amountCents;
 
   const send = async () => {
+    const body = {
+      name: form.name.trim(),
+      phone: form.phone.trim(),
+      email: form.email.trim(),
+      address: form.address.trim(),
+      postal_code: form.postal_code.trim(),
+      description,
+      amount_cents: amountCents,
+      // Only while the typed contact is still the picked customer (b8-fix3 F23). Checked again
+      // here because the field edit that would clear it is a state update.
+      ...(picked && sameCustomerIdentity(picked, form) && { customer_id: picked.id }),
+      ...(tierIdForSend && { tier_id: tierIdForSend }),
+    };
+    // One key per form. The same form retried (a lost response on a weak signal) returns the
+    // first link; an edited form gets its own key, and the server refuses the old key with a
+    // different form rather than showing one amount and charging another (b8-fix2 F16).
+    const formKey = JSON.stringify(body);
     setBusy(true);
     setError('');
     try {
-      const body = {
-        name: form.name.trim(),
-        phone: form.phone.trim(),
-        email: form.email.trim(),
-        address: form.address.trim(),
-        postal_code: form.postal_code.trim(),
-        description,
-        amount_cents: amountCents,
-        ...(customerId && { customer_id: customerId }),
-        ...(tierIdForSend && { tier_id: tierIdForSend }),
-      };
-      // The same form retried keeps its id, so a lost response gets the first link back. Any
-      // edit after a send makes a new id: the same key with a changed form is a new job, and the
-      // server refuses it rather than showing one amount and charging another (b8-fix2 F16).
-      const formKey = JSON.stringify(body);
-      let id = requestId;
-      if (!id || sentFor.current !== formKey) {
-        id = newRequestId();
-        sentFor.current = formKey;
-        setRequestId(id);
-      }
+      let id = sentIds.current.get(formKey);
+      if (!id) { id = newRequestId(); sentIds.current.set(formKey, id); }
       const r = await adminApi.chargeForJob({ ...body, request_id: id });
       setResult(r);
       setStep('result');
     } catch (e) {
       const message = (e as Error).message;
+      // A fetch that never got an answer is not a refusal: the first job may exist and be live.
+      // Saying so is the only honest thing the screen can do (b8-fix3 F26).
+      setError(e instanceof TypeError
+        ? 'The link may have gone through. Check Quotes before sending again.'
+        : message);
       // The key already belongs to a different form (a stale tab, a changed normalization).
       // Retrying the same key can only fail again; the next tap must send a new one.
-      if (/form changed/i.test(message)) { sentFor.current = ''; setRequestId(''); }
-      setError(message);
+      if (/form changed/i.test(message)) sentIds.current.delete(formKey);
     } finally {
       setBusy(false);
     }
@@ -294,8 +314,8 @@ export default function AdminChargePage() {
     setResult(null);
     setError('');
     setCopied(false);
-    setRequestId('');
-    sentFor.current = '';
+    sentIds.current.clear();
+    setPickNote('');
     setZipNote('');
   };
 
@@ -324,18 +344,23 @@ export default function AdminChargePage() {
               <select className="field" value={customerId} onChange={(e) => pickCustomer(e.target.value)}>
                 <option value="">Someone new</option>
                 {(customers ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}{/\d/.test(c.phone ?? '') ? ` · ${c.phone}` : ''}</option>
+                  <option key={c.id} value={c.id}>
+                    {c.name}{isDialable(c.phone) ? ` · ${c.phone}` : c.email ? ` · ${c.email}` : ''}
+                  </option>
                 ))}
               </select>
             </label>
+            {pickNote && (
+              <p className="mt-2 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-700" data-pick-note>{pickNote}</p>
+            )}
 
             <div className="mt-4 flex flex-col gap-4">
               <Field label="Their name" autoComplete="name" value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                onChange={(e) => editIdentity({ name: e.target.value })} />
               <Field label="Mobile phone" hint="(or email)" type="tel" inputMode="tel" autoComplete="tel" value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                onChange={(e) => editIdentity({ phone: e.target.value })} />
               <Field label="Email" hint="(optional)" type="email" inputMode="email" autoComplete="email" value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                onChange={(e) => editIdentity({ email: e.target.value })} />
               <Field label="Service address" autoComplete="street-address" value={form.address}
                 onChange={(e) => setForm({ ...form, address: e.target.value })} />
               <Field label="ZIP code" hint="(5 digits)" inputMode="numeric" autoComplete="postal-code" maxLength={5}
@@ -514,7 +539,9 @@ export default function AdminChargePage() {
                 ? 'No email was given, so the link is yours to share.'
                 : result.email === 'failed'
                   ? 'The email did not go out — share the link yourself.'
-                  : `Emailed to ${form.email}.`}
+                  : result.email === 'unknown'
+                    ? 'The email may not have gone out — check Quotes, or share the link yourself.'
+                    : `Emailed to ${form.email}.`}
             </p>
 
             {result.out_of_area && (
