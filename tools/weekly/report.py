@@ -1171,8 +1171,11 @@ def build(out, date, status):
         state, reason = surface_state(status, name)
         surface_bits.append(f"{name} {state}" + (f" [{reason}]" if reason and state != "ran" else ""))
 
+    smoke = os.path.basename(os.path.normpath(out)).startswith("smoke-")
     header = (
-        f"# Weekly measurement — {date}\n\n"
+        ("> **SMOKE RUN - not a weekly reading.** One prompt, one run, one city, one query; it checks the plumbing "
+         "and its numbers must never be compared with a week.\n\n" if smoke else "")
+        + f"# Weekly measurement — {date}{' (smoke)' if smoke else ''}\n\n"
         f"Run `{rel}` · generated {now} · budget {fmt_usd(budget, 2) if isinstance(budget, (int, float)) else '—'} "
         f"· spend {fmt_usd(spend, 5) if isinstance(spend, (int, float)) else '—'}\n\n"
         f"Surfaces: {'; '.join(surface_bits)}\n\n"
