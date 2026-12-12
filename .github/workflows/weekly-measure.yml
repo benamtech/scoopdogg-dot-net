@@ -53,9 +53,10 @@ jobs:
       - name: Resolve the week label
         run: |
           if [ -z "$DATE" ]; then DATE="$(date -u +%F)"; fi
-          if ! printf '%s' "$DATE" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
-            echo "::error::DATE must be YYYY-MM-DD"; exit 1
-          fi
+          case "$DATE" in
+            [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+            *) echo "::error::DATE must be YYYY-MM-DD"; exit 1 ;;
+          esac
           echo "DATE=$DATE" >> "$GITHUB_ENV"
           if [ "$SMOKE" = "true" ]; then
             echo "RUN_LABEL=smoke-$DATE" >> "$GITHUB_ENV"
@@ -129,10 +130,10 @@ jobs:
           rm -rf /tmp/measurements
           # An empty repo is the only case for git init; anything else must clone, or the week is lost.
           heads=""
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5 6; do
             if heads="$(git ls-remote --heads "$URL")"; then break; fi
-            [ "$attempt" = 3 ] && { echo "::error::cannot reach the measurements repo"; exit 1; }
-            sleep $((attempt * 5))
+            [ "$attempt" = 6 ] && { echo "::error::cannot reach the measurements repo"; exit 1; }
+            sleep $((10 * (1 << (attempt - 1))))
           done
           if [ -z "$heads" ]; then
             mkdir -p /tmp/measurements
@@ -140,9 +141,9 @@ jobs:
             git -C /tmp/measurements remote add origin "$URL"
           else
             cloned=0
-            for attempt in 1 2 3; do
+            for attempt in 1 2 3 4 5 6; do
               if git clone --depth 1 "$URL" /tmp/measurements; then cloned=1; break; fi
-              rm -rf /tmp/measurements; sleep $((attempt * 5))
+              rm -rf /tmp/measurements; sleep $((10 * (1 << (attempt - 1))))
             done
             [ "$cloned" = 1 ] || { echo "::error::could not clone the measurements repo"; exit 1; }
           fi
