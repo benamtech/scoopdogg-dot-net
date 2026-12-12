@@ -34,23 +34,23 @@ const ok = (n, m = '') => { console.log(`  PASS  ${n}${m ? ` — ${m}` : ''}`); 
 const no = (n, m = '') => { console.log(`  FAIL  ${n}${m ? ` — ${m}` : ''}`); fail++; };
 
 /** A request/response pair the handler cannot tell from Vercel's. */
-async function callAdmin(pathName, token, method = 'GET') {
+async function callAdmin(pathName, token, method = 'GET', body = {}) {
   const req = {
     url: `/api/admin?path=${encodeURIComponent(pathName)}`,
     method,
     headers: { cookie: `sd_admin=${token}` },
     socket: { remoteAddress: '127.0.0.1' },
-    body: {},                               // readJsonBody returns this rather than reading a stream
+    body,                                   // readJsonBody returns this rather than reading a stream
   };
-  let status = 0, body = '';
+  let status = 0, text = '';
   const res = {
     statusCode: 200,
     setHeader() {}, getHeader() { return undefined; },
-    end(payload) { status = res.statusCode; body = String(payload ?? ''); },
+    end(payload) { status = res.statusCode; text = String(payload ?? ''); },
   };
   await admin(req, res);
   let json = {};
-  try { json = JSON.parse(body); } catch { /* not json */ }
+  try { json = JSON.parse(text); } catch { /* not json */ }
   return { status, json };
 }
 
@@ -93,7 +93,9 @@ try {
     'summary', 'business', 'team', 'settings', 'demo', 'money/everything', 'rate-card',
     // §3 and §4 (2026-09-30): the editors and the screens that run the business. Owners only.
     'offers', 'services', 'areas', 'jobs', 'week', 'invoices', 'customer/00000000-0000-0000-0000-000000000000',
-    'visit/00000000-0000-0000-0000-000000000000'];
+    'visit/00000000-0000-0000-0000-000000000000',
+    // The phone-charge path makes a lead and a quote, which is money (b8-fix).
+    'lead-new', 'charge-for-job'];
   const leaks = [];
   for (const p of FORBIDDEN) {
     const r = await callAdmin(p, crewToken);
@@ -105,7 +107,8 @@ try {
   for (const [p, method] of [['payments/disconnect', 'POST'], ['customers/invite', 'POST'], ['checklist/prices/confirm', 'POST'],
                              ['rate-card/tier', 'PATCH'], ['rate-card/package', 'PATCH'], ['rate-card/bands', 'PATCH'],
                              ['offers', 'PATCH'], ['offers/new', 'POST'], ['services', 'PATCH'], ['services/new', 'POST'],
-                             ['areas/days', 'PATCH'], ['areas/bookable', 'PATCH'], ['jobs/schedule', 'PATCH'], ['payments/manual', 'POST']]) {
+                             ['areas/days', 'PATCH'], ['areas/bookable', 'PATCH'], ['jobs/schedule', 'PATCH'], ['payments/manual', 'POST'],
+                             ['lead-new', 'POST'], ['charge-for-job', 'POST']]) {
     const r = await callAdmin(p, crewToken, method);
     r.status === 403 ? ok(`crew is refused ${method} ${p}`) : no(`crew is refused ${method} ${p}`, `HTTP ${r.status}`);
   }
@@ -126,6 +129,21 @@ try {
     }
     opened.length ? no('the owner still reaches everything', opened.join(', '))
                   : ok('the owner still reaches everything', 'eleven business routes, the §3 and §4 screens among them');
+  }
+
+  // The phone-charge path is owner-only too, and it answers the owner (b8-fix).
+  {
+    const made = await callAdmin('lead-new', ownerToken, 'POST', {
+      name: `DEMO—Owner lead ${stamp}`, phone: `805555${stamp.slice(-4)}`, address: '1 Gate St', postal_code: '93030',
+    });
+    made.status === 200 ? ok('the owner reaches lead-new', `lead ${made.json?.lead?.id ?? 'none'}`)
+                        : no('the owner reaches lead-new', `HTTP ${made.status} ${String(made.json?.error ?? '').slice(0, 80)}`);
+    if (made.json?.lead?.id) await c.query(`delete from leads where id = $1`, [made.json.lead.id]).catch(() => {});
+    // An empty body is refused by the validator (400), which proves the role gate let it through.
+    const charge = await callAdmin('charge-for-job', ownerToken, 'POST', {});
+    charge.status !== 401 && charge.status !== 403
+      ? ok('the owner reaches charge-for-job', `HTTP ${charge.status}, refused by the body not the role`)
+      : no('the owner reaches charge-for-job', `HTTP ${charge.status}`);
   }
 
   // Superadmin-only stays superadmin-only for the owner.

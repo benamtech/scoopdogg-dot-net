@@ -56,6 +56,18 @@ let pass = 0, fail = 0;
 const ok = (w, d = '') => { pass++; console.log(`  PASS  ${w}${d ? ` — ${d}` : ''}`); };
 const no = (w, d = '') => { fail++; console.log(`  FAIL  ${w}${d ? ` — ${d}` : ''}`); };
 const check = (cond, w, d = '') => (cond ? ok(w, d) : no(w, d));
+
+// `adminSession` mints a login code in whatever DATABASE_URL points at, so pointing this at a
+// deployed host would sign in to the real admin. Local is the default; anything else is explicit
+// (b8-fix F13).
+{
+  let host = '';
+  try { host = new URL(BASE).hostname; } catch { /* not a URL: refused below */ }
+  if (!['127.0.0.1', 'localhost', '::1'].includes(host) && !process.argv.includes('--allow-remote')) {
+    no('the base is local', `${BASE} is not 127.0.0.1/localhost — pass --allow-remote to run it there on purpose`);
+    process.exit(1);
+  }
+}
 const dollars = (cents) => `$${(cents / 100).toFixed(2)} (${cents}¢)`;
 const redactLink = (url) => String(url).replace(/\/quote\/[^/?#]+/, '/quote/<token>');
 const uuid = (v) => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -74,6 +86,12 @@ const M = await import(p('src/shared/quote-math.js'));
 const c = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: true } });
 await c.connect();
 c.on('error', (e) => console.log(`  (connection error: ${e.message})`));
+
+// sendQuote now matches an existing customer by phone, so the quote's customer can predate this
+// run. Only rows this run created are deleted at the end (b8-fix F13).
+const { rows: preCustomers } = await c.query(
+  `select id from customers where deleted_at is null and regexp_replace(phone, '\\D', '', 'g') = $1`, [PHONE]);
+const preCustomerIds = new Set(preCustomers.map((r) => r.id));
 
 /** The receipt. Only ids and amounts; no key, token or card data. */
 const receipt = {
@@ -232,7 +250,7 @@ try {
       ? await c.query(`select id, customer_id, subscription_id from quotes where lead_id = any($1::uuid[])`, [leadIds])
       : { rows: [] };
     const subIds = qs.map((r) => r.subscription_id).filter(Boolean);
-    const custIds = qs.map((r) => r.customer_id).filter(Boolean);
+    const custIds = qs.map((r) => r.customer_id).filter((id) => id && !preCustomerIds.has(id));
     if (leadIds.length) {
       await c.query(`delete from payments where invoice_id in (select id from invoices where subscription_id = any($1::uuid[]))
                        or customer_id = any($2::uuid[])`, [subIds, custIds]);
@@ -260,7 +278,7 @@ try {
       await left(`select count(*)::int n from leads where name = $1`, [NAME]) +
       await left(`select count(*)::int n from quotes where id = $1::uuid`, [ids.quote]) +
       await left(`select count(*)::int n from subscriptions where id = $1::uuid`, [ids.subscription]) +
-      (ids.customer ? await left(`select count(*)::int n from customers where id = $1::uuid`, [ids.customer]) : 0) +
+      (ids.customer && !preCustomerIds.has(ids.customer) ? await left(`select count(*)::int n from customers where id = $1::uuid`, [ids.customer]) : 0) +
       (receipt.payment_id ? await left(`select count(*)::int n from payments where id = $1::uuid`, [receipt.payment_id]) : 0);
     check(leftovers === 0, 'every row this run made is gone', `${leftovers} left`);
   }

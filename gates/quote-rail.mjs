@@ -49,7 +49,7 @@ const K = await import(p('src/shared/quote-contract.js'));
 const Q = await import(p('server/lib/quotes.js'));
 const C = await import(p('server/lib/charge.js'));
 const { get: getPhoto } = await import(p('server/lib/photos.js'));
-const { growthBoard } = await import(p('server/lib/growth.js'));
+const { growthBoard, whereTimeGoes } = await import(p('server/lib/growth.js'));
 
 // ───────────────────────────────────────────────────────────── A. the arithmetic
 console.log('A. the arithmetic, and California\'s numbers in it');
@@ -368,6 +368,119 @@ try {
     name: `DEMO—Outside ${STAMP}`, phone: `805557${STAMP.slice(-4)}`, address: '1 Far St', postal_code: '90210',
   }, BY);
   check(outside.out_of_area === true, 'an out-of-area ZIP is allowed and flagged', outside.lead.city);
+  const { rows: [outsideRow] } = await c.query(`select out_of_area from leads where id = $1`, [outside.lead.id]);
+  check(outsideRow?.out_of_area === true, 'the flag is on the lead, not only in the response (F11)');
+
+  // F1: a contact with no phone is keyed by the address, never a shared placeholder.
+  {
+    const a = await C.chargeForJob(c, {
+      name: `DEMO—Email A ${STAMP}`, phone: '', email: email('a1'), address: '1 Mail St', postal_code: '93030',
+      description: 'One-time cleanup', amount_cents: 5_000,
+    }, { by: BY, base: BASE, mode: 'test' });
+    const b = await C.chargeForJob(c, {
+      name: `DEMO—Email B ${STAMP}`, phone: '', email: email('b1'), address: '2 Mail St', postal_code: '93030',
+      description: 'One-time cleanup', amount_cents: 5_000,
+    }, { by: BY, base: BASE, mode: 'test' });
+    check(a.quote.customer_id !== b.quote.customer_id,
+      'two email-only jobs are two customers, never one shared placeholder',
+      a.quote.customer_id === b.quote.customer_id ? 'same customer' : 'two customers');
+  }
+
+  // F2: a phone already on file is found in the format booking and invites write, not duplicated.
+  {
+    const evePhone = `80552${STAMP.slice(-5)}`;
+    const eveFormatted = `(${evePhone.slice(0, 3)}) ${evePhone.slice(3, 6)}-${evePhone.slice(6)}`;
+    const { rows: [eve] } = await c.query(
+      `insert into customers (name, phone, email) values ($1, $2, '') returning id`, [`Gate Eve ${STAMP}`, eveFormatted]);
+    const before = Number((await c.query(`select count(*)::int n from customers`)).rows[0].n);
+    const job = await C.chargeForJob(c, {
+      name: `Gate Eve ${STAMP}`, phone: evePhone, email: '', address: '3 Eve St', postal_code: '93030',
+      description: 'One-time cleanup', amount_cents: 6_000,
+    }, { by: BY, base: BASE, mode: 'test' });
+    const after = Number((await c.query(`select count(*)::int n from customers`)).rows[0].n);
+    check(after === before && job.quote.customer_id === eve.id,
+      'a typed phone lands on the customer who already has it', `${before} -> ${after}, same=${job.quote.customer_id === eve.id}`);
+  }
+
+  // F3: one form submit is one job, even when the tap is repeated.
+  {
+    const requestId = `gate-${STAMP}-retry`;
+    const body = {
+      name: `DEMO—Retry ${STAMP}`, phone: `805556${STAMP.slice(-4)}`, email: email('retry'), address: '4 Retry St',
+      postal_code: '93030', description: 'One-time cleanup', amount_cents: 7_000, request_id: requestId,
+    };
+    const first = await C.chargeForJob(c, body, { by: BY, base: BASE, mode: 'test' });
+    const second = await C.chargeForJob(c, body, { by: BY, base: BASE, mode: 'test' });
+    const n = Number((await c.query(`select count(*)::int n from leads where request_key = $1`, [requestId])).rows[0].n);
+    check(second.quote.id === first.quote.id && second.url === first.url && n === 1,
+      'a retried tap returns the first quote and link, not a second job', `${n} lead(s)`);
+  }
+
+  // F7: an amount is a whole number of cents, at least Stripe's floor.
+  for (const [label, amount] of [['a string', '9900'], ['a boolean', true], ['1 cent', 1], ['49 cents', 49]]) {
+    const r = await refuses(() => C.chargeForJob(c, {
+      name: `DEMO—Amount ${STAMP}`, phone: '8055550100', address: '5 Amount St', postal_code: '93030',
+      description: 'One-time cleanup', amount_cents: amount,
+    }, { by: BY, base: BASE, mode: 'test' }), 'amount');
+    check(r.refused, `NEGATIVE CONTROL: ${label} is refused as an amount`);
+  }
+
+  // F8: a price from the rate card is checked against the card.
+  {
+    const { rows: [tier] } = await c.query(
+      `select id, price_cents from service_tiers where price_cents is not null and status = 'active' order by price_cents limit 1`);
+    const bad = await refuses(() => C.chargeForJob(c, {
+      name: `DEMO—Tier ${STAMP}`, phone: '8055550101', address: '6 Tier St', postal_code: '93030',
+      description: 'One-time cleanup', amount_cents: 1_234, tier_id: tier.id,
+    }, { by: BY, base: BASE, mode: 'test' }), 'tier_amount');
+    const good = await C.chargeForJob(c, {
+      name: `DEMO—Tier ok ${STAMP}`, phone: '8055550102', address: '6 Tier St', postal_code: '93030',
+      description: 'One-time cleanup', amount_cents: tier.price_cents, tier_id: tier.id,
+    }, { by: BY, base: BASE, mode: 'test' });
+    check(bad.refused && good.quote.state === 'sent',
+      'a typed amount that disagrees with the tier is refused; the tier price is sent', `refused=${bad.refused}`);
+  }
+
+  // F9: a phone-only job has no recipient to mail, so it must not ask the mailer for one.
+  {
+    const noEmail = await C.chargeForJob(c, {
+      name: `DEMO—Phone only ${STAMP}`, phone: `805553${STAMP.slice(-4)}`, email: '', address: '8 No Mail St',
+      postal_code: '93030', description: 'One-time cleanup', amount_cents: 3_000,
+    }, { by: BY, base: BASE, mode: 'test' });
+    check(noEmail.email === 'none' && Boolean(noEmail.sms_href),
+      'an email-less job says there is no email and offers the text link', noEmail.email);
+  }
+
+  // F5: a job the owner closed on the phone is not a "first response".
+  {
+    const before = (await whereTimeGoes(c)).first_response.answered;
+    await C.chargeForJob(c, {
+      name: `Gate Phone KPI ${STAMP}`, phone: `805554${STAMP.slice(-4)}`, email: email('kpi'), address: '7 KPI St',
+      postal_code: '93030', description: 'One-time cleanup', amount_cents: 4_000,
+    }, { by: BY, base: BASE, mode: 'test' });
+    const after = (await whereTimeGoes(c)).first_response.answered;
+    check(after === before, 'a phone job does not count as a first response', `${before} -> ${after}`);
+  }
+
+  // F14: a job paid in full settles when it is completed, so the board does not count it as owed.
+  {
+    const owedBefore = (await whereTimeGoes(c)).balances_owed.jobs;
+    // The accept is the one step set here rather than called: in --static there is no Stripe to
+    // make its Checkout, and the behaviour under test is the completion and the board.
+    await c.query(
+      `update quotes set state = 'accepted', accepted_at = now(), total_cents = $2, deposit_cents = $2 where id = $1`,
+      [phoneJob.quote.id, 9_900]);
+    await Q.recordQuotePayment(c, phoneJob.quote.id, 'quote_deposit', {
+      id: `pi_gate_${STAMP}`, amount_received: 9_900, application_fee_amount: 0, payment_method: null,
+    }, { mode: 'test', account: 'acct_gate', base: BASE });
+    const done = await Q.completeQuoteJob(c, phoneJob.quote.id, { by: BY, method: 'link', base: BASE });
+    const { rows: [settled] } = await c.query(
+      `select balance_paid_at, completed_at from quotes where id = $1`, [phoneJob.quote.id]);
+    const owedAfter = (await whereTimeGoes(c)).balances_owed.jobs;
+    check(done.balance === 0 && done.paid && Boolean(settled.balance_paid_at) && Boolean(settled.completed_at),
+      'a job paid in full settles when it is completed');
+    check(owedAfter === owedBefore, 'it is not counted as a balance owed', `${owedBefore} -> ${owedAfter}`);
+  }
 } catch (e) {
   no('the gate ran to the end', String(e?.message ?? e).split('\n')[0].slice(0, 300));
 } finally {
