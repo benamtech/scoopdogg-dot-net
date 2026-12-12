@@ -96,6 +96,11 @@ await Promise.all(Array.from({ length: 3 }, async () => {
   for (let job = queue.shift(); job; job = queue.shift()) {
     const [kind, route] = job;
     const r = await get(route);
+    // A page switched off on purpose (the December gift once it closes) answers a permanent redirect and the
+    // sitemap drops it. That is not a failure: skip it. Every page the sitemap lists must still answer 200.
+    if ((r.status === 301 || r.status === 308) && kind === 'page' && !sitemapRoutes.includes(route)) {
+      console.log(`  SKIP  ${route} answered ${r.status} and is not in the sitemap (switched off)`); continue;
+    }
     if (r.status !== 200) { failed++; console.error(`  FAIL  ${route} answered ${r.status}`); continue; }
     const file = kind === 'file' ? path.join(OUT, route) : route === '/' ? path.join(OUT, 'index.html') : path.join(OUT, route, 'index.html');
     write(file, r.body);
