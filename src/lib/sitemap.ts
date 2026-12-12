@@ -23,7 +23,7 @@ import { ARTICLES } from './articles';
 import { SITE_URL } from './constants';
 import { sitemapEntries, type SitemapEntry } from './lastmod';
 
-export const PRIVATE = ['/404', '/account', '/invite', '/book/complete', '/quote'];
+export const PRIVATE = ['/404', '/account', '/invite', '/book/complete', '/quote', '/gift/thanks'];
 
 function entries(): SitemapEntry[] {
   // Every top-level page file, so a page added to src/pages is listed without anyone remembering to.

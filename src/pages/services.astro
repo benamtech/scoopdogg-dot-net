@@ -7,9 +7,13 @@ import Site from '../layouts/Site.astro';
 import PageHero from '../components/site/PageHero.astro';
 import Section from '../components/site/Section.astro';
 import CloseCta from '../components/site/CloseCta.astro';
-import { services, packagesForService } from '../lib/catalog';
+import { services, packagesForService, setting } from '../lib/catalog';
 const recurring = services.filter((s) => s.kind !== 'addon' && packagesForService(s.slug).length > 0);
 const oneTime = services.filter((s) => s.kind !== 'addon' && packagesForService(s.slug).length === 0);
+// The December gift (migration 070), gated on the row. The route's 301 ends the offer; this
+// sentence only stops pointing at it while the row is off.
+const giftRaw = setting<boolean | string>('gift.enabled', true);
+const giftOn = giftRaw !== false && String(giftRaw) !== 'false';
 ---
 <Site title="Services | Scoop Dogg" description="Every Scoop Dogg service, each with its own page, prices and online booking." canonicalPath="/services">
   <PageHero title="Services" lede="Choose a service to see its prices and book." />
@@ -25,6 +29,11 @@ const oneTime = services.filter((s) => s.kind !== 'addon' && packagesForService(
         </li>
       ))}
     </ul>
+    {giftOn && (
+      <p class="mt-8 text-base text-ink-700">
+        Giving it as a gift? <a href="/gift" class="link">A month of weekly scooping</a> can be paid once for someone else's yard.
+      </p>
+    )}
   </Section>
   <Section tone="amber" labelledby="onetime">
     <h2 id="onetime" class="text-h2 text-tone-heading">One-time services</h2>

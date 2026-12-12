@@ -53,6 +53,9 @@ export type SendEmailArgs = {
     | 'quote_follow_up'
     // What the owner is told about money and plans after the booking (server/lib/comms.ts).
     | 'owner_payment' | 'owner_notice'
+    // The gift lane (server/lib/gift-complete.ts): the receipt to the giver, the sale to the
+    // owner. The recipient is not emailed in v1, so there is deliberately no recipient purpose.
+    | 'gift_receipt' | 'gift_owner'
     // The automatic production checks (scripts/after-merge.mjs, .github/workflows): a failure, to Ben.
     | 'ops_alert';
   /** Settings key holding the recipient list, or an explicit address for a sign-in code. */

@@ -15,6 +15,11 @@ const year = new Date().getFullYear();
 // B&P §7030.5: a licensed contractor's number goes on all advertising. Shown the moment it is on record.
 const licence = setting<string | null>('business.license_number', null);
 const licenceClass = setting<string | null>('business.license_class', null);
+// The December gift is a campaign with an end date (migration 070). This link follows the
+// `gift.enabled` row only. A date check here would be frozen in CDN-cached HTML for up to a
+// year, so the real kill switch is the 301 in src/pages/gift.astro; this is just the door.
+const giftRaw = setting<boolean | string>('gift.enabled', true);
+const giftOn = giftRaw !== false && String(giftRaw) !== 'false';
 const serviceLinks = services.slice(0, 7).map((s) => ({ href: `/services/${s.slug}`, label: s.short_name || s.name }));
 const company = [
   { href: '/about', label: 'About Josue' },
@@ -89,7 +94,7 @@ const knowledge = [
   <div class="border-t border-white/10">
     <div class="container-site flex flex-col gap-2 py-6 text-sm text-tone-muted sm:flex-row sm:items-center sm:justify-between">
       <p>© {year} Scoop Dogg. Locally owned and operated.{licence && <span data-licence> CSLB licence #{licence}{licenceClass ? ` (${licenceClass})` : ''}.</span>}</p>
-      <p class="flex gap-5"><a href="/privacy" class="hover:text-white">Privacy</a><a href="/admin/login" class="hover:text-white">Team sign-in</a></p>
+      <p class="flex gap-5"><a href="/privacy" class="hover:text-white">Privacy</a>{giftOn && <a href="/gift" class="hover:text-white">Gift a month</a>}<a href="/admin/login" class="hover:text-white">Team sign-in</a></p>
     </div>
   </div>
 </footer>

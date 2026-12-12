@@ -17,6 +17,12 @@ export type PurchaseInput = {
   currency?: string | null;
   /** The GA4 visit the purchase belongs to (`_ga_<container>`), or null. */
   sessionId?: string | null;
+  /**
+   * What kind of thing was bought, when it is not a booking: 'gift' for a prepaid month of
+   * scooping. Emitted as the purchase's single `items` entry, so the gift lane can be reported
+   * on its own in GA4 instead of blending into the booking revenue. Omitted for a booking.
+   */
+  itemCategory?: string | null;
 };
 
 export type PurchaseEvent = {
@@ -29,6 +35,7 @@ export type PurchaseEvent = {
       currency: string;
       engagement_time_msec: number;
       session_id?: string;
+      items?: Array<{ item_id: string; item_category: string; price: number; quantity: number }>;
     };
   }>;
 };
@@ -48,6 +55,16 @@ export function purchaseEvent(input: PurchaseInput): PurchaseEvent {
         // Without this the purchase lands under "(not set)" for session and source, even though
         // the client id is right. Omitted when the cookie was absent rather than sent as ''.
         ...(input.sessionId ? { session_id: String(input.sessionId) } : {}),
+        // A gift is one prepaid month, so it is one item with the whole value. A booking sends
+        // no items, which is the shape the tag has always posted.
+        ...(input.itemCategory ? {
+          items: [{
+            item_id: String(input.transactionId ?? ''),
+            item_category: String(input.itemCategory),
+            price: input.valueCents / 100,
+            quantity: 1,
+          }],
+        } : {}),
       },
     }],
   };

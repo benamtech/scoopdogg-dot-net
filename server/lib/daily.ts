@@ -16,6 +16,8 @@
  *   quote_follow_ups  a quote opened two days ago and not approved goes on Josue's list with a
  *                     prefilled text, and he gets one email naming them. There is no SMS transport,
  *                     so the text is a link that opens his own phone's Messages with it written.
+ *   gift_follow_ups   a paid gift whose month has ended goes on the list with a subscribe link,
+ *                     read-only: the recipient is never emailed, and nothing is sent from here.
  *   job_review        a custom job done and paid gets the review ask, once per customer
  *   comms             card expiring, review requests after N visits, photo retention (comms.ts)
  *
@@ -30,6 +32,7 @@ import { sendEmail } from './notify.js';
 import { reconcileOutbox } from './delivery.js';
 import { sendMissedBookingNotices, expireAbandonedCheckouts } from './booking.js';
 import { safeError } from './http.js';
+import { purgeSite } from './site-cache.js';
 
 export type Queryable = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }> };
 
@@ -136,6 +139,71 @@ export async function markNudged(q: Queryable, quoteId: string, by: string) {
 }
 
 /**
+ * THE GIFT PAGE'S OWN END DATE. `gift.ends_on` is checked in the route, but the page is held at
+ * the CDN for a year and only an admin save purges it. So the daily run flips the switch and
+ * purges: after this step the route answers 301 even if nobody opens the admin. A purge that the
+ * runtime cannot do is reported, not swallowed; the route still answers 301 on the next render.
+ */
+async function giftKillSwitch() {
+  const { rows } = await db().query(`select key, value from settings where key in ('gift.enabled','gift.ends_on')`);
+  const map = new Map(rows.map((r: { key: string; value: unknown }) => [r.key, r.value]));
+  const enabled = map.get('gift.enabled') === true;
+  const endsOn = typeof map.get('gift.ends_on') === 'string' ? String(map.get('gift.ends_on')) : null;
+  if (!enabled || !endsOn) return { changed: false, reason: enabled ? 'no end date' : 'already off' };
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
+  if (today <= endsOn) return { changed: false, ends_on: endsOn };
+  await db().query(
+    `update settings set value = 'false'::jsonb, updated_by = 'daily:gift', updated_at = now() where key = 'gift.enabled'`);
+  const purge = await purgeSite().catch(() => ({ purged: false, reason: 'purge threw' }));
+  return { changed: true, ends_on: endsOn, purged: purge.purged, reason: purge.reason };
+}
+
+/**
+ * GIFTS WHOSE MONTH HAS ENDED. Read-only, deliberately.
+ *
+ * A gift is four weekly visits bought by somebody else, and the recipient never gave us an
+ * address, so v1 does not email them. The only way a gift becomes a plan is a person asking:
+ * the giver, the recipient, or Josue. This list is that prompt, with the package's own subscribe
+ * URL already built.
+ *
+ * THE SCHEDULE IS THE STORE. gift-complete.ts records `gift.follow_up_scheduled` with the date
+ * and the subscribe URL when the gift is paid. A gift appears here from the day its month ends
+ * until somebody records `gift.follow_up_due` (nothing writes that yet; the list is read-only),
+ * so the prompt survives a deploy and a cache. Nothing is sent from this step, and nothing is
+ * marked done, so running it twice changes nothing.
+ */
+export async function giftFollowUps(q: Queryable = db(), base = 'https://scoopdogg.net') {
+  type Row = {
+    id: string; recipient_name: string; starts_on: string; package_slug: string | null;
+    package_label: string | null; follow_up_on: string | null;
+  };
+  const { rows } = await q.query(
+    `select s.id, c.name as recipient_name, s.starts_on::text as starts_on,
+            s.booking_answers->'gift'->>'package_slug' as package_slug,
+            s.booking_answers->'gift'->>'package_label' as package_label,
+            s.booking_answers->'gift'->>'follow_up_on' as follow_up_on
+       from subscriptions s join customers c on c.id = s.customer_id
+      where s.state = 'active'
+        and jsonb_exists(s.booking_answers, 'gift')
+        and (s.booking_answers->'gift'->>'follow_up_on')::date <= current_date
+        and not exists (select 1 from events e
+                         where e.subject_kind = 'subscription' and e.subject_id = s.id
+                           and e.event_type = 'gift.follow_up_due')
+      order by (s.booking_answers->'gift'->>'follow_up_on')::date, c.name`);
+  return {
+    due: rows.length,
+    gifts: (rows as Row[]).map((r) => ({
+      id: r.id,
+      recipient_name: r.recipient_name,
+      starts_on: r.starts_on,
+      follow_up_on: r.follow_up_on,
+      package_label: r.package_label,
+      subscribe_url: `${base}/book?service=weekly-pooper-scooper-service&package=${encodeURIComponent(String(r.package_slug ?? ''))}&utm_source=gift-followup`,
+    })),
+  };
+}
+
+/**
  * A MESSAGE TO JOSUE THAT DID NOT ARRIVE IS AMTECH'S TO FIX, AND AMTECH HEARS IT THE SAME DAY.
  * `delivering` used to sit for ever on every row because nothing read the provider on a schedule;
  * the step above does now, and this turns a bounce or a refusal into one email to us.
@@ -170,6 +238,8 @@ export async function runDaily(opts: { base?: string; by: string }) {
     ['quote_expiry', () => expireDueQuotes()],
     ['abandoned_checkouts', () => expireAbandonedCheckouts()],
     ['quote_follow_ups', () => quoteFollowUps(db(), base)],
+    ['gift_follow_ups', () => giftFollowUps(db(), base)],
+    ['gift_kill_switch', () => giftKillSwitch()],
     ['job_review', () => sendCustomJobReviewRequests()],
     ['comms', () => runCommsSweeps()],
     // Mail last, so it reads what the steps above just sent.

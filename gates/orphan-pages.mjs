@@ -48,6 +48,7 @@ const PRIVATE = {
   '/404': 'the error page: the server serves it, nothing links to it',
   '/invite': 'a customer opens it from a one-time token in an email',
   '/book/complete': 'reached by redirect from Stripe after payment, never by a link',
+  '/gift/thanks': 'reached by redirect from Stripe after a gift is paid for, never by a link',
   '/admin': 'the owner signs in; a public link to the admin is not wanted',
   '/admin/login': 'as above',
   '/admin/today': 'as above',
