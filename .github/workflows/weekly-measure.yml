@@ -1,0 +1,116 @@
+# The weekly measurement loop, run by itself (tools/weekly/README.md says what it measures).
+#
+#   - Mondays at 14:00 UTC.
+#   - By hand from the Actions tab (workflow_dispatch), with an optional week label and budget.
+#
+# It reads GSC/GA4 through Workload Identity Federation (no key file), the site's database through
+# DATABASE_URL, and the AI census/Maps grid through the treg CLI. The report is committed to the
+# `measurements` branch, never main; the raw data is an artifact.
+name: weekly-measure
+
+on:
+  schedule:
+    - cron: '0 14 * * 1'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'Week label, YYYY-MM-DD (default: today UTC)'
+        required: false
+      budget:
+        description: 'USD cap for the run'
+        default: '1.50'
+        required: false
+
+permissions:
+  contents: write   # commit the report to the measurements branch
+  id-token: write   # keyless Google sign-in for Search Console + GA4
+
+concurrency:
+  group: weekly-measure
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    # This repository is public; secrets must never run on a fork.
+    if: github.repository == 'benamtech/scoopdogg-dot-net'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DATE: ${{ inputs.date || '' }}
+      BUDGET: ${{ inputs.budget || '1.50' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve the week label
+        run: |
+          if [ -z "$DATE" ]; then echo "DATE=$(date -u +%F)" >> "$GITHUB_ENV"; fi
+          echo "week: $DATE (budget $BUDGET)"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install the SQL reader's dependency
+        run: npm ci --no-audit --no-fund
+
+      - name: treg CLI
+        env:
+          TREG_TOKEN: ${{ secrets.TREG_TOKEN }}
+        run: |
+          if [ -z "$TREG_TOKEN" ]; then echo "::error::TREG_TOKEN secret is not set"; exit 1; fi
+          python3 -m pip install --disable-pip-version-check "tools-registry[proxy]"
+          treg login --token "$TREG_TOKEN"
+          treg --version
+
+      - name: Google token for Search Console and GA4 (no key file)
+        id: google
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/109708278569/locations/global/workloadIdentityPools/github/providers/scoopdogg
+          service_account: search-console@amtech-search-console.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly,https://www.googleapis.com/auth/analytics.readonly
+
+      - name: Run the weekly loop
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: python3 tools/weekly/run.py --date "$DATE" --budget "$BUDGET"
+
+      - name: Upload raw data and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-${{ env.DATE }}
+          path: |
+            data/weekly/${{ env.DATE }}/
+            reports/weekly-${{ env.DATE }}.md
+          if-no-files-found: warn
+
+      - name: Commit the report to measurements
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The report is untracked in this checkout. Move it aside so a rerun of the same week
+          # cannot be blocked by the branch's own copy of the file, then put it back.
+          cp "reports/weekly-$DATE.md" /tmp/weekly-report.md
+          git fetch origin measurements || true
+          if git rev-parse --verify --quiet origin/measurements >/dev/null; then
+            git checkout -B measurements origin/measurements
+          else
+            git checkout -B measurements
+          fi
+          mkdir -p reports
+          cp /tmp/weekly-report.md "reports/weekly-$DATE.md"
+          git add "reports/weekly-$DATE.md"
+          if git diff --cached --quiet; then echo "no report change"; exit 0; fi
+          git commit -m "weekly measurement $DATE"
+          git push origin measurements

@@ -1,0 +1,394 @@
+[
+ {
+  "i": 0,
+  "lat": 34.17315,
+  "lon": -119.35177,
+  "rank": null,
+  "n": 0,
+  "top": null
+ },
+ {
+  "i": 1,
+  "lat": 34.17315,
+  "lon": -119.31085,
+  "rank": 3,
+  "n": 20,
+  "top": "POOP 911 Chicago"
+ },
+ {
+  "i": 2,
+  "lat": 34.17315,
+  "lon": -119.26992,
+  "rank": 1,
+  "n": 2,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 3,
+  "lat": 34.17315,
+  "lon": -119.229,
+  "rank": 1,
+  "n": 5,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 4,
+  "lat": 34.17315,
+  "lon": -119.18808,
+  "rank": 3,
+  "n": 20,
+  "top": "POOP 911 Chicago"
+ },
+ {
+  "i": 5,
+  "lat": 34.17315,
+  "lon": -119.14715,
+  "rank": 1,
+  "n": 3,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 6,
+  "lat": 34.17315,
+  "lon": -119.10623,
+  "rank": 2,
+  "n": 4,
+  "top": "The Pooper Picker Upper"
+ },
+ {
+  "i": 7,
+  "lat": 34.20697,
+  "lon": -119.35177,
+  "rank": null,
+  "n": 0,
+  "top": null
+ },
+ {
+  "i": 8,
+  "lat": 34.20697,
+  "lon": -119.31085,
+  "rank": null,
+  "n": 0,
+  "top": null
+ },
+ {
+  "i": 9,
+  "lat": 34.20697,
+  "lon": -119.26992,
+  "rank": 1,
+  "n": 2,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 10,
+  "lat": 34.20697,
+  "lon": -119.229,
+  "rank": 1,
+  "n": 4,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 11,
+  "lat": 34.20697,
+  "lon": -119.18808,
+  "rank": 1,
+  "n": 6,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 12,
+  "lat": 34.20697,
+  "lon": -119.14715,
+  "rank": 1,
+  "n": 4,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 13,
+  "lat": 34.20697,
+  "lon": -119.10623,
+  "rank": 3,
+  "n": 20,
+  "top": "Terds Poop Removal"
+ },
+ {
+  "i": 14,
+  "lat": 34.24078,
+  "lon": -119.35177,
+  "rank": null,
+  "n": 0,
+  "top": null
+ },
+ {
+  "i": 15,
+  "lat": 34.24078,
+  "lon": -119.31085,
+  "rank": 1,
+  "n": 4,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 16,
+  "lat": 34.24078,
+  "lon": -119.26992,
+  "rank": 1,
+  "n": 20,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 17,
+  "lat": 34.24078,
+  "lon": -119.229,
+  "rank": 1,
+  "n": 10,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 18,
+  "lat": 34.24078,
+  "lon": -119.18808,
+  "rank": 1,
+  "n": 9,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 19,
+  "lat": 34.24078,
+  "lon": -119.14715,
+  "rank": 1,
+  "n": 4,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 20,
+  "lat": 34.24078,
+  "lon": -119.10623,
+  "rank": 3,
+  "n": 20,
+  "top": "POOP 911 Chicago"
+ },
+ {
+  "i": 21,
+  "lat": 34.2746,
+  "lon": -119.35177,
+  "rank": null,
+  "n": 0,
+  "top": null
+ },
+ {
+  "i": 22,
+  "lat": 34.2746,
+  "lon": -119.31085,
+  "rank": 1,
+  "n": 9,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 23,
+  "lat": 34.2746,
+  "lon": -119.26992,
+  "rank": 1,
+  "n": 10,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 24,
+  "lat": 34.2746,
+  "lon": -119.229,
+  "rank": 1,
+  "n": 10,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 25,
+  "lat": 34.2746,
+  "lon": -119.18808,
+  "rank": 1,
+  "n": 6,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 26,
+  "lat": 34.2746,
+  "lon": -119.14715,
+  "rank": 1,
+  "n": 4,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 27,
+  "lat": 34.2746,
+  "lon": -119.10623,
+  "rank": 3,
+  "n": 20,
+  "top": "POOP 911 Chicago"
+ },
+ {
+  "i": 28,
+  "lat": 34.30842,
+  "lon": -119.35177,
+  "rank": null,
+  "n": 0,
+  "top": null
+ },
+ {
+  "i": 29,
+  "lat": 34.30842,
+  "lon": -119.31085,
+  "rank": 1,
+  "n": 8,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 30,
+  "lat": 34.30842,
+  "lon": -119.26992,
+  "rank": 1,
+  "n": 20,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 31,
+  "lat": 34.30842,
+  "lon": -119.229,
+  "rank": 1,
+  "n": 8,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 32,
+  "lat": 34.30842,
+  "lon": -119.18808,
+  "rank": 1,
+  "n": 5,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 33,
+  "lat": 34.30842,
+  "lon": -119.14715,
+  "rank": 1,
+  "n": 4,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 34,
+  "lat": 34.30842,
+  "lon": -119.10623,
+  "rank": 1,
+  "n": 4,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 35,
+  "lat": 34.34223,
+  "lon": -119.35177,
+  "rank": null,
+  "n": 0,
+  "top": null
+ },
+ {
+  "i": 36,
+  "lat": 34.34223,
+  "lon": -119.31085,
+  "rank": null,
+  "n": 0,
+  "top": null
+ },
+ {
+  "i": 37,
+  "lat": 34.34223,
+  "lon": -119.26992,
+  "rank": null,
+  "n": 0,
+  "top": null
+ },
+ {
+  "i": 38,
+  "lat": 34.34223,
+  "lon": -119.229,
+  "rank": 1,
+  "n": 2,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 39,
+  "lat": 34.34223,
+  "lon": -119.18808,
+  "rank": 1,
+  "n": 2,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 40,
+  "lat": 34.34223,
+  "lon": -119.14715,
+  "rank": 1,
+  "n": 5,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 41,
+  "lat": 34.34223,
+  "lon": -119.10623,
+  "rank": 1,
+  "n": 3,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 42,
+  "lat": 34.37605,
+  "lon": -119.35177,
+  "rank": 1,
+  "n": 2,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 43,
+  "lat": 34.37605,
+  "lon": -119.31085,
+  "rank": 1,
+  "n": 2,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 44,
+  "lat": 34.37605,
+  "lon": -119.26992,
+  "rank": 1,
+  "n": 2,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 45,
+  "lat": 34.37605,
+  "lon": -119.229,
+  "rank": 1,
+  "n": 2,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 46,
+  "lat": 34.37605,
+  "lon": -119.18808,
+  "rank": 1,
+  "n": 4,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 47,
+  "lat": 34.37605,
+  "lon": -119.14715,
+  "rank": 1,
+  "n": 4,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ },
+ {
+  "i": 48,
+  "lat": 34.37605,
+  "lon": -119.10623,
+  "rank": 1,
+  "n": 20,
+  "top": "Scoop Dogg - Dog Poop Cleanup Ventura"
+ }
+]
