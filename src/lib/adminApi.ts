@@ -12,7 +12,7 @@ export interface Lead {
   kind?: string | null;
   id: string; name: string; phone: string; email: string; address: string; city: string;
   service_slug: string; yard_size: string | null; num_dogs: number | null; notes: string;
-  source_page: string; status: string; created_at: string; updated_at: string;
+  source_page: string; status: string; out_of_area?: boolean; created_at: string; updated_at: string;
 }
 /** A custom request's extra fields (migration 042). Null on a lead that was never a custom request. */
 export interface CustomLead extends Lead {

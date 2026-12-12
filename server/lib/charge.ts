@@ -11,21 +11,24 @@
  *
  * ONE TAP IS ONE JOB. The owner is on a phone in a yard; a lost response makes him tap Send again,
  * and two live links to the same job means the customer can pay twice. The screen makes a
- * `request_id` when the Send step opens and keeps it until "Charge another job"; the lead row
- * stores it under a unique index, and a repeat returns the first quote and link instead of making
- * a second. The whole chain — lead, draft, line, send — is one transaction, so a failure leaves
- * no orphan lead and no draft in his Quotes list.
+ * `request_id` when the Send step opens and a new one whenever any field changes; the lead row
+ * stores it under a unique index with a fingerprint of the form, and a repeat returns the first
+ * quote and link — unless the form changed, which is a 409, never a silent replay of the old job.
+ * The chain — lead, draft, line, send — is one transaction, so a failure leaves no orphan lead and
+ * no draft in his Quotes list. The mail goes out after that transaction commits, and the Stripe
+ * mode is read before it opens (b8-fix2 F16/F17).
  *
  * THE ZIP IS RESOLVED THROUGH THE CALLER'S OWN CLIENT, not `resolveZip()`: that reads the pool,
  * and a gate inside a rolled-back transaction must be able to make this lead in the same
  * transaction it later rolls back.
  */
 import {
-  draftQuote, saveQuote, sendQuote, inTx, type Queryable, type QuoteRow,
+  draftQuote, saveQuote, sendQuoteTx, emailQuote, inTx, type Queryable, type QuoteRow, type SentQuote,
 } from './quotes.js';
 import { chargeAmountProblem } from '../../src/shared/quote-math.js';
+import { requestFingerprint } from '../../src/shared/charge-fingerprint.js';
 import { customerPhoneKey, formatPhone, isUuid, phoneDigits } from '../../src/shared/contact.js';
-import type { StripeMode } from './stripe.js';
+import { currentMode, type StripeMode } from './stripe.js';
 
 export class ChargeError extends Error {
   status: number;
@@ -52,6 +55,11 @@ export type LeadInput = {
   customer_id?: string;
   /** One per form submit, so a retried tap returns the first lead instead of making a second. */
   request_id?: string;
+  /**
+   * The normalized form behind `request_id`, hashed. Internal to `chargeForJob`: it is what makes
+   * a repeat with edited fields a 409 instead of a replay of the first job (b8-fix2 F16).
+   */
+  request_fingerprint?: string;
 };
 
 export type ChargeInput = LeadInput & {
@@ -118,9 +126,12 @@ export async function createAdminLead(
       `select address, city, postal_code from properties
         where customer_id = $1 and deleted_at is null order by created_at desc limit 1`, [cu.id]);
     customerId = cu.id;
-    finalName = str(cu.name, 200) || finalName;
-    phone = phoneDigits(str(cu.phone, 40));
-    email = str(cu.email, 200);
+    // Typed values win over the record (b8-fix2 F20): a corrected name or number the owner typed
+    // after picking the customer is the one on the job. A record with a 7-digit phone and no
+    // email must not refuse a good number he just typed.
+    finalName = name || str(cu.name, 200);
+    phone = typedPhone || phoneDigits(str(cu.phone, 40));
+    email = typedEmail || str(cu.email, 200);
     if (!typedAddress && prop) address = str(prop.address, 300);
     if (!typedPostal && prop) {
       postal = str(prop.postal_code, 20);
@@ -145,26 +156,38 @@ export async function createAdminLead(
   const storedPhone = formatPhone(phone) || customerPhoneKey('', email) || phone;
 
   const notes = str(input.note, 4000) || 'Created from Charge for a job';
+  const fingerprint = str(input.request_fingerprint, 64);
   const { rows: [lead] } = await q.query(
     `insert into leads (id, name, phone, email, address, city, service_slug, notes, source_page, status, kind, job_kinds,
-                        postal_code, customer_id, out_of_area, request_key, created_at, updated_at)
-     values (gen_random_uuid(), $1, $2, $3, $4, $5, 'custom-job', $6, 'admin-phone', 'new', 'custom', '{}'::text[], $7, $8, $9, $10, now(), now())
+                        postal_code, customer_id, out_of_area, request_key, request_fingerprint, created_at, updated_at)
+     values (gen_random_uuid(), $1, $2, $3, $4, $5, 'custom-job', $6, 'admin-phone', 'new', 'custom', '{}'::text[], $7, $8, $9, $10, $11, now(), now())
      on conflict (request_key) where request_key is not null do nothing
      returning *`,
-    [finalName, storedPhone, email, address, city, notes, postal, customerId, out_of_area, requestKey || null]);
+    [finalName, storedPhone, email, address, city, notes, postal, customerId, out_of_area, requestKey || null, fingerprint || null]);
   if (lead) return { lead, out_of_area };
 
   // A concurrent tap with the same request_id won the insert. Its row is visible by now (the
   // conflict waited for that transaction), so hand back that lead; the caller replays its quote.
   const { rows: [prior] } = await q.query(`select * from leads where request_key = $1`, [requestKey]);
   if (!prior) throw new ChargeError('That job is already being saved. Try again in a moment.', 409, 'in_progress');
+  // The same key is only the same job while the form is the same. The owner tapped Back and
+  // changed the price or the wording: answering with the first job would show him one amount and
+  // ask the customer for another (b8-fix2 F16).
+  if (fingerprint && prior.request_fingerprint && prior.request_fingerprint !== fingerprint) {
+    throw new ChargeError('This form changed; send it again', 409, 'request_changed');
+  }
   return { lead: prior, out_of_area: Boolean(prior.out_of_area), replay: true };
 }
+
+type ReplayAnswer = {
+  lead: Record<string, any>; quote: QuoteRow; url: string; sms_href: string | null;
+  email: string; number: number; out_of_area: boolean;
+};
 
 /**
  * A repeat of a tap that already made a job: the first quote and its link, never a second one.
  */
-async function replayCharge(q: Queryable, lead: Record<string, any>, base: string) {
+async function replayCharge(q: Queryable, lead: Record<string, any>, base: string): Promise<ReplayAnswer> {
   const { rows: [quote] } = await q.query(
     `select * from quotes where lead_id = $1 and state <> 'draft' order by number desc limit 1`, [lead.id]);
   if (!quote) throw new ChargeError('That job is already being saved. Try again in a moment.', 409, 'in_progress');
@@ -178,8 +201,8 @@ async function replayCharge(q: Queryable, lead: Record<string, any>, base: strin
 
 /**
  * Charge for the job: a lead, one quote line for the whole amount, the whole amount as the
- * deposit, and the quote link sent. `sendQuote` only sends the link; the Checkout session is made
- * when the customer approves the quote on that page.
+ * deposit, and the quote link sent. `sendQuoteTx` sends the link and `emailQuote` mails it; the
+ * Checkout session is made when the customer approves the quote on that page.
  */
 export async function chargeForJob(
   q: Queryable,
@@ -197,7 +220,13 @@ export async function chargeForJob(
   const amount = input.amount_cents as number;
   const tierId = str(input.tier_id, 64);
 
-  return inTx(q, async (c) => {
+  // Everything slow or networked is decided before the transaction opens: the Stripe mode is a
+  // settings read on the pool, and the fingerprint is pure. A charge that held a pool connection
+  // through either one waited on itself and stalled (b8-fix2 F17).
+  const mode = opts.mode ?? await currentMode();
+  const fingerprint = requestFingerprint(input);
+
+  const done = await inTx<{ replay: ReplayAnswer } | { sent: SentQuote; quote: QuoteRow; lead: Record<string, any>; out_of_area: boolean }>(q, async (c) => {
     // A price that came from the rate card is checked against the card, not trusted from the
     // form: a stale disabled box on a phone cannot send a number the card never said.
     if (tierId) {
@@ -209,8 +238,8 @@ export async function chargeForJob(
       if (tier.price_cents !== amount) throw new ChargeError('The amount does not match the rate-card price.', 400, 'tier_amount');
     }
 
-    const made = await createAdminLead(c, input, opts.by);
-    if (made.replay) return replayCharge(c, made.lead, opts.base);
+    const made = await createAdminLead(c, { ...input, request_fingerprint: fingerprint }, opts.by);
+    if (made.replay) return { replay: await replayCharge(c, made.lead, opts.base) } as const;
 
     const draft = await draftQuote(c, made.lead.id, opts.by);
     await saveQuote(c, draft.id, {
@@ -219,17 +248,25 @@ export async function chargeForJob(
       deposit_mode: 'fixed',
       deposit_fixed_cents: amount,
     }, opts.by);
-    const sent = await sendQuote(c, draft.id, { by: opts.by, base: opts.base, mode: opts.mode });
-    // The replay's answer: what the first tap actually did. The link is re-derived from the token.
-    await c.query(`update leads set charge_result = $2::jsonb, updated_at = now() where id = $1`,
-      [made.lead.id, JSON.stringify({ email: sent.email, number: sent.number })]);
+    // Database only: `sendQuoteTx` moves the quote to sent and attaches the subscription. The
+    // mail is a separate step after this transaction commits.
+    const sent = await sendQuoteTx(c, draft.id, { by: opts.by, base: opts.base, mode });
 
-    // A fresh row: `sendQuote` moves the quote from draft to sent and attaches the subscription.
+    // A fresh row: the quote is no longer a draft and the lead is 'quoted'.
     const { rows: [quote] } = await c.query(`select * from quotes where id = $1`, [draft.id]);
     const { rows: [freshLead] } = await c.query(`select * from leads where id = $1`, [made.lead.id]);
-    return {
-      lead: freshLead ?? made.lead, quote, url: sent.url, sms_href: sent.sms_href, email: sent.email,
-      number: sent.number, out_of_area: made.out_of_area,
-    };
+    return { sent, quote, lead: freshLead ?? made.lead, out_of_area: made.out_of_area } as const;
   });
+  if ('replay' in done) return done.replay;
+
+  // After the commit, so a rollback can never leave a customer holding a link to a job that does
+  // not exist. `charge_result` records what the first tap actually did, for the replay.
+  const email = await emailQuote(done.sent);
+  await q.query(`update leads set charge_result = $2::jsonb, updated_at = now() where id = $1`,
+    [done.lead.id, JSON.stringify({ email, number: done.sent.qt.number })]).catch(() => {});
+
+  return {
+    lead: done.lead, quote: done.quote, url: done.sent.url, sms_href: done.sent.sms_href,
+    email, number: done.sent.qt.number, out_of_area: done.out_of_area,
+  };
 }

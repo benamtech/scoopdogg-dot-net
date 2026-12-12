@@ -39,6 +39,16 @@ export function customerPhoneKey(phone: unknown, email: unknown): string {
   return address ? `email:${address}` : '';
 }
 
+/**
+ * True when a stored contact holds a number that can be dialled or texted. An email-only person
+ * has `email:<address>` in `leads.phone` and `customers.phone`; a `tel:` or `sms:` link built from
+ * that is a dead link, and a button that reads "Call email:alice@…" (b8-fix F19).
+ */
+export function isDialable(phone: unknown): boolean {
+  const raw = String(phone ?? '').trim();
+  return !raw.toLowerCase().startsWith('email:') && /^\d{10}$/.test(phoneDigits(raw));
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** True for a canonical uuid. Postgres casts a malformed one with a 500, so check before the query. */

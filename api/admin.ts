@@ -452,7 +452,7 @@ async function route(req: ApiRequest, res: ApiResponse) {
       if (q) { params.push(`%${q}%`); where.push(`(name ilike $${params.length} or email ilike $${params.length} or phone ilike $${params.length} or city ilike $${params.length})`); }
       const { rows } = await db().query(
         `select id, name, phone, email, address, city, service_slug, yard_size, num_dogs,
-                notes, source_page, status, created_at, updated_at
+                notes, source_page, status, out_of_area, created_at, updated_at
            from leads ${where.length ? 'where ' + where.join(' and ') : ''}
           order by created_at desc limit 500`, params);
       return sendJson(res, 200, { leads: rows });

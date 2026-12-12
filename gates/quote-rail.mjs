@@ -92,6 +92,8 @@ const jpeg = (n) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer
 const setSetting = (k, v) => c.query(`update settings set value = $2::jsonb where key = $1`, [k, JSON.stringify(v)]);
 
 let resolveStripe = null;
+// Section J runs three charges on the real pool, which commits; the finally removes those rows.
+let pool = null;
 try {
   await c.query('begin');
   const phone = `805555${STAMP.slice(-4)}`;
@@ -416,6 +418,57 @@ try {
       'a retried tap returns the first quote and link, not a second job', `${n} lead(s)`);
   }
 
+  // F16: the same key is only the same job while the form is the same.
+  {
+    const requestId = `gate-${STAMP}-changed`;
+    const body = {
+      name: `DEMO—Changed ${STAMP}`, phone: `805558${STAMP.slice(-4)}`, email: email('changed'), address: '4 Changed St',
+      postal_code: '93030', description: 'One-time cleanup', amount_cents: 5_000, request_id: requestId,
+    };
+    await C.chargeForJob(c, body, { by: BY, base: BASE, mode: 'test' });
+    const changed = await refuses(() => C.chargeForJob(c, { ...body, amount_cents: 12_000 }, { by: BY, base: BASE, mode: 'test' }), 'request_changed');
+    const same = await C.chargeForJob(c, body, { by: BY, base: BASE, mode: 'test' });
+    check(changed.refused && Boolean(same.quote?.id),
+      'an edited form under the same key is refused, not replayed', changed.code);
+  }
+
+  // F18: a shared household email must never merge two people. A job with a phone is matched on
+  // the phone; the email is only the key for a job that has no usable phone.
+  {
+    const familyEmail = email('household');
+    const halPhone = `80551${STAMP.slice(-5)}`;
+    const { rows: [hal] } = await c.query(
+      `insert into customers (name, phone, email) values ($1, $2, $3) returning id`,
+      [`Gate Hal ${STAMP}`, `(${halPhone.slice(0, 3)}) ${halPhone.slice(3, 6)}-${halPhone.slice(6)}`, familyEmail]);
+    const hana = await C.chargeForJob(c, {
+      name: `Gate Hana ${STAMP}`, phone: `80557${STAMP.slice(-5)}`, email: familyEmail, address: '9 Hana St',
+      postal_code: '93030', description: 'One-time cleanup', amount_cents: 5_500,
+    }, { by: BY, base: BASE, mode: 'test' });
+    check(hana.quote.customer_id !== hal.id,
+      'a different person on the same household email is a different customer', `same=${hana.quote.customer_id === hal.id}`);
+    const solo = { name: `Gate Solo ${STAMP}`, phone: '', email: email('solo'), address: '10 Solo St', postal_code: '93030', description: 'One-time cleanup', amount_cents: 5_500 };
+    const firstSolo = await C.chargeForJob(c, solo, { by: BY, base: BASE, mode: 'test' });
+    const secondSolo = await C.chargeForJob(c, solo, { by: BY, base: BASE, mode: 'test' });
+    check(firstSolo.quote.customer_id === secondSolo.quote.customer_id,
+      'an email-only job still finds the person already on file by that address',
+      `same=${firstSolo.quote.customer_id === secondSolo.quote.customer_id}`);
+  }
+
+  // F20: a corrected number typed after picking the customer is the one on the job.
+  {
+    const { rows: [seven] } = await c.query(
+      `insert into customers (name, phone, email) values ($1, '8055550', '') returning id`, [`Gate Seven ${STAMP}`]);
+    const typedPhone = `80559${STAMP.slice(-5)}`;
+    const fixed = await C.chargeForJob(c, {
+      name: `Gate Seven ${STAMP}`, phone: typedPhone, email: '', address: '7 Seven St', postal_code: '93030',
+      customer_id: seven.id, description: 'One-time cleanup', amount_cents: 4_500,
+    }, { by: BY, base: BASE, mode: 'test' });
+    const { rows: [typed] } = await c.query(`select phone from leads where id = $1`, [fixed.lead.id]);
+    const formatted = `(${typedPhone.slice(0, 3)}) ${typedPhone.slice(3, 6)}-${typedPhone.slice(6)}`;
+    check(fixed.quote.customer_id === seven.id && typed?.phone === formatted,
+      'a typed number wins over a record whose phone is not dialable', typed?.phone);
+  }
+
   // F7: an amount is a whole number of cents, at least Stripe's floor.
   for (const [label, amount] of [['a string', '9900'], ['a boolean', true], ['1 cent', 1], ['49 cents', 49]]) {
     const r = await refuses(() => C.chargeForJob(c, {
@@ -481,10 +534,51 @@ try {
       'a job paid in full settles when it is completed');
     check(owedAfter === owedBefore, 'it is not counted as a balance owed', `${owedBefore} -> ${owedAfter}`);
   }
+
+  // ─────────────────────────────────────────────────────────── J. three taps at once
+  // F17: with the Stripe mode read and the mail sent inside the transaction, each charge held one
+  // of the pool's three connections while waiting for another (the settings read, the outbox
+  // write, the provider call). Three at once stalled for 8 s and answered 500. These three run on
+  // `db()`, the real pool, with no mode passed — the handler passes none either, so the mode is
+  // read the way production reads it — and they commit: the finally removes their rows by
+  // request-key prefix.
+  console.log('\nJ. three charges at once on the three-connection pool');
+  {
+    const { db } = await import(p('server/lib/db.js'));
+    pool = db();
+    const started = Date.now();
+    const states = await Promise.all([0, 1, 2].map((i) => C.chargeForJob(pool, {
+      name: `DEMO—Pool ${i} ${STAMP}`, phone: `80555${i}${STAMP.slice(-4)}`, email: email(`pool${i}`),
+      address: `${i + 1} Pool St`, postal_code: '93030', description: 'One-time cleanup', amount_cents: 6_000 + i,
+      request_id: `gate-pool-${STAMP}-${i}`,
+    }, { by: BY, base: BASE }).then((r) => r.quote.state, (e) => `failed:${e?.message ?? e}`)));
+    check(states.every((s) => s === 'sent'),
+      'three charges at once all send on a pool of three', `${states.join(' ')} in ${Date.now() - started}ms`);
+  }
 } catch (e) {
   no('the gate ran to the end', String(e?.message ?? e).split('\n')[0].slice(0, 300));
 } finally {
   await c.query('rollback').catch(() => {});
+  // The pool-based F17 case commits its rows; remove them by the prefix its request keys carry.
+  if (pool) {
+    const { rows: made } = await pool.query(
+      `select id, customer_id from leads where request_key like $1`, [`gate-pool-${STAMP}-%`]).catch(() => ({ rows: [] }));
+    if (made.length) {
+      const ids = made.map((r) => r.id);
+      const custs = [...new Set(made.map((r) => r.customer_id).filter(Boolean))];
+      await pool.query(`delete from quote_lines where quote_id in (select id from quotes where lead_id = any($1::uuid[]))`, [ids]).catch(() => {});
+      await pool.query(`delete from events where subject_kind = 'quote' and subject_id in (select id from quotes where lead_id = any($1::uuid[]))`, [ids]).catch(() => {});
+      await pool.query(`delete from quotes where lead_id = any($1::uuid[])`, [ids]).catch(() => {});
+      if (custs.length) {
+        await pool.query(`delete from events where subject_kind = 'subscription' and subject_id in (select id from subscriptions where customer_id = any($1::uuid[]))`, [custs]).catch(() => {});
+        await pool.query(`delete from subscriptions where customer_id = any($1::uuid[])`, [custs]).catch(() => {});
+        await pool.query(`delete from properties where customer_id = any($1::uuid[])`, [custs]).catch(() => {});
+      }
+      await pool.query(`delete from leads where id = any($1::uuid[])`, [ids]).catch(() => {});
+      if (custs.length) await pool.query(`delete from customers where id = any($1::uuid[])`, [custs]).catch(() => {});
+    }
+    console.log(`\n  cleanup: ${made.length} pool-charge lead(s) removed`);
+  }
   // Mail went to Resend's sandbox; the outbox rows are this run's and nothing else's.
   const del = await c.query(`delete from outbox where payload::text like $1`, [`%sd-quote-%${STAMP}%`]).catch(() => ({ rowCount: 0 }));
   const outboxAfter = (await c.query(`select count(*)::int as n from outbox`)).rows[0].n;
@@ -493,6 +587,7 @@ try {
   if (resolveStripe) for (const id of stripeCustomersMade.filter(Boolean)) {
     await resolveStripe.stripe.customers.del(id, { stripeAccount: resolveStripe.account }).catch(() => {});
   }
+  if (pool) await pool.end().catch(() => {});
   await c.end();
   cleanupCompile();
 }

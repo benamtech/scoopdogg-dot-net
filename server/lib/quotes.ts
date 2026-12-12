@@ -352,7 +352,7 @@ export async function quoteForOwner(q: Queryable, quoteId: string) {
   const { rows: [qt] } = await q.query(`select * from quotes where id = $1`, [quoteId]);
   if (!qt) throw new QuoteError('No such quote.', 404, 'not_found');
   const { rows: [lead] } = await q.query(
-    `select id, name, phone, email, address, city, postal_code, notes, job_kinds, timing, contact_pref, request_token, created_at, first_response_at
+    `select id, name, phone, email, address, city, postal_code, notes, job_kinds, timing, contact_pref, request_token, created_at, first_response_at, out_of_area
        from leads where id = $1`, [qt.lead_id]);
   const lines = await linesOf(q, quoteId);
   const s = await settings(q);
@@ -392,77 +392,100 @@ export async function listQuotes(q: Queryable) {
 
 // ─────────────────────────────────────────────────────────────── sending
 
-export async function sendQuote(q: Queryable, quoteId: string, opts: { by: string; base: string; mode?: StripeMode }) {
-  const s = await settings(q);
-  const mode = opts.mode ?? await currentMode();
-  const result = await inTx(q, async (c) => {
-    const { rows: [qt] } = await c.query(`select * from quotes where id = $1 for update`, [quoteId]);
-    if (!qt) throw new QuoteError('No such quote.', 404, 'not_found');
-    if (qt.state !== 'draft') throw new QuoteError('This quote has already been sent.', 409, 'not_draft');
-    const lines = await linesOf(c, quoteId);
-    const base = quoteTotals(lines);
-    const withAll = quoteTotals(lines, lines.filter((l) => l.optional).map((l) => l.id));
-    if (!lines.some((l) => !l.optional)) throw new QuoteError('Add at least one line that is not optional.', 400, 'no_lines');
-    if (base.total <= 0) throw new QuoteError('The quote adds up to $0.', 400, 'zero_total');
-    const { rows: [lead] } = await c.query(`select * from leads where id = $1 for update`, [qt.lead_id]);
-    // The customer, in this order (b8-fix F1/F2):
-    //   1. the one the owner picked, when the lead names it;
-    //   2. an existing customer by email — the same person, however the phone was typed;
-    //   3. an existing customer by phone, formatted or as bare digits (older rows);
-    //   4. a new one. `customers.phone` is NOT NULL with a unique index, so a contact with no
-    //      phone is keyed by the address itself, never a shared placeholder.
-    let customerId: string | null = null;
-    if (lead.customer_id) {
-      const { rows: [cu] } = await c.query(
-        `select id from customers where id = $1 and deleted_at is null`, [lead.customer_id]);
-      if (cu) customerId = cu.id;
-    }
-    const leadEmail = str(lead.email, 200).toLowerCase();
-    if (!customerId && leadEmail) {
-      const { rows: [cu] } = await c.query(
-        `select id from customers where deleted_at is null and lower(email) = $1 order by created_at limit 1`, [leadEmail]);
-      if (cu) customerId = cu.id;
-    }
-    const phoneKey = customerPhoneKey(lead.phone, lead.email);
-    if (!customerId) {
-      const keys = [...new Set([phoneKey, formatPhone(phoneDigits(lead.phone)), phoneDigits(lead.phone)]
-        .filter((k): k is string => Boolean(k)))];
-      const { rows: [cu] } = await c.query(
-        `select id from customers where deleted_at is null and phone = any($1::text[]) order by created_at limit 1`, [keys]);
-      if (cu) customerId = cu.id;
-    }
-    if (!customerId) {
-      const { rows: [cu] } = await c.query(
-        `insert into customers (name, phone, email, preferred_payment, notes) values ($1,$2,$3,'card','') returning id`,
-        [lead.name, phoneKey || str(lead.phone, 40), lead.email]);
-      customerId = cu.id;
-    }
-    const { rows: [prop] } = await c.query(
-      `insert into properties (customer_id, address, city, postal_code, num_dogs) values ($1,$2,$3,$4,0) returning id`,
-      [customerId, lead.address || lead.city, lead.city, lead.postal_code]);
-    const { rows: [sub] } = await c.query(
-      `insert into subscriptions (customer_id, property_id, service_slug, state, price_cents, price_tier_label, priced_at, frequency,
-                                  livemode, source, booking_answers)
-       values ($1,$2,'custom-job','quote_ready',$3,$4,now(),'one_time',$5,'quote',$6::jsonb) returning id`,
-      [customerId, prop.id, base.total, `Quote #${qt.number}`, mode === 'live', JSON.stringify({ quote_id: qt.id })]);
-    const validDays = Number(setting(s, 'quote.valid_days', 30));
-    await c.query(
-      `update quotes set state = 'sent', sent_at = now(),
-                         valid_until = coalesce(valid_until, (now() at time zone 'America/Los_Angeles')::date + $2::int), customer_id = $3,
-                         subscription_id = $4, livemode = $5, updated_at = now() where id = $1`,
-      [quoteId, validDays, customerId, sub.id, mode === 'live']);
-    await c.query(
-      `update leads set status = 'quoted', customer_id = coalesce(customer_id, $2), first_response_at = coalesce(first_response_at, now()), updated_at = now()
-        where id = $1`, [lead.id, customerId]);
-    await appendEvent(c as never, { subjectKind: 'subscription', subjectId: sub.id, type: 'quote.sent', to: 'quote_ready', actorKind: 'owner', payload: { quote: qt.id, number: qt.number, total: base.total } });
-    await appendEvent(c as never, { subjectKind: 'quote', subjectId: qt.id, type: 'quote.sent', from: 'draft', to: 'sent', actorKind: 'owner', payload: { by: opts.by, total: base.total, optional: withAll.optionalAvailable } });
-    return { qt, lead, total: base.total };
-  });
-  const url = `${opts.base}/quote/${result.lead.request_token}`;
-  const body = `Hi ${firstName(result.lead.name)}, it's Josue from Scoop Dogg. Your quote for ${result.qt.title || 'the job'} is ready: ${url}`;
+/** A quote whose send committed, with the link its customer gets. The mail is a separate step. */
+export type SentQuote = {
+  qt: QuoteRow; lead: Record<string, any>; total: number; url: string; sms_href: string | null;
+};
+
+/**
+ * The database half of sending: draft → sent, the customer, the property, the subscription and
+ * the events. No network and nothing slow, so a caller that already holds a transaction can run
+ * this on its own client — which is what "Charge for a job" does. The mail is `emailQuote`, and it
+ * goes after the commit (b8-fix2 F17: it used to go out before the commit, holding a pool
+ * connection through a network call).
+ */
+export async function sendQuoteTx(c: Queryable, quoteId: string, opts: { by: string; base: string; mode: StripeMode }): Promise<SentQuote> {
+  const s = await settings(c);
+  const mode = opts.mode;
+  const { rows: [qt] } = await c.query(`select * from quotes where id = $1 for update`, [quoteId]);
+  if (!qt) throw new QuoteError('No such quote.', 404, 'not_found');
+  if (qt.state !== 'draft') throw new QuoteError('This quote has already been sent.', 409, 'not_draft');
+  const lines = await linesOf(c, quoteId);
+  const base = quoteTotals(lines);
+  const withAll = quoteTotals(lines, lines.filter((l) => l.optional).map((l) => l.id));
+  if (!lines.some((l) => !l.optional)) throw new QuoteError('Add at least one line that is not optional.', 400, 'no_lines');
+  if (base.total <= 0) throw new QuoteError('The quote adds up to $0.', 400, 'zero_total');
+  const { rows: [lead] } = await c.query(`select * from leads where id = $1 for update`, [qt.lead_id]);
+  // The customer, in this order (b8-fix F1/F2, b8-fix2 F18):
+  //   1. the one the owner picked, when the lead names it (only the charge path does);
+  //   2. an existing customer by phone, formatted or as bare digits (older rows). A person
+  //      with a phone is matched on it, so a household email shared by two people never
+  //      merges them — the public rail behaved this way before the first fix;
+  //   3. an existing customer by email, only when the job has no usable phone (the
+  //      email-only charge, keyed `email:<address>` in `customers.phone`);
+  //   4. a new one. `customers.phone` is NOT NULL with a unique index, so a contact with no
+  //      phone is keyed by the address itself, never a shared placeholder.
+  let customerId: string | null = null;
+  if (lead.customer_id) {
+    const { rows: [cu] } = await c.query(
+      `select id from customers where id = $1 and deleted_at is null`, [lead.customer_id]);
+    if (cu) customerId = cu.id;
+  }
+  const leadEmail = str(lead.email, 200).toLowerCase();
+  const leadPhone = String(lead.phone ?? '').trim();
+  const usablePhone = !leadPhone.toLowerCase().startsWith('email:') && /^\d{10}$/.test(phoneDigits(leadPhone));
+  const phoneKey = customerPhoneKey(lead.phone, lead.email);
+  if (!customerId && usablePhone) {
+    const keys = [...new Set([phoneKey, formatPhone(phoneDigits(lead.phone)), phoneDigits(lead.phone)]
+      .filter((k): k is string => Boolean(k)))];
+    const { rows: [cu] } = await c.query(
+      `select id from customers where deleted_at is null and phone = any($1::text[]) order by created_at limit 1`, [keys]);
+    if (cu) customerId = cu.id;
+  }
+  if (!customerId && !usablePhone && leadEmail) {
+    const { rows: [cu] } = await c.query(
+      `select id from customers where deleted_at is null and lower(email) = $1 order by created_at limit 1`, [leadEmail]);
+    if (cu) customerId = cu.id;
+  }
+  if (!customerId) {
+    const { rows: [cu] } = await c.query(
+      `insert into customers (name, phone, email, preferred_payment, notes) values ($1,$2,$3,'card','') returning id`,
+      [lead.name, phoneKey || str(lead.phone, 40), lead.email]);
+    customerId = cu.id;
+  }
+  const { rows: [prop] } = await c.query(
+    `insert into properties (customer_id, address, city, postal_code, num_dogs) values ($1,$2,$3,$4,0) returning id`,
+    [customerId, lead.address || lead.city, lead.city, lead.postal_code]);
+  const { rows: [sub] } = await c.query(
+    `insert into subscriptions (customer_id, property_id, service_slug, state, price_cents, price_tier_label, priced_at, frequency,
+                                livemode, source, booking_answers)
+     values ($1,$2,'custom-job','quote_ready',$3,$4,now(),'one_time',$5,'quote',$6::jsonb) returning id`,
+    [customerId, prop.id, base.total, `Quote #${qt.number}`, mode === 'live', JSON.stringify({ quote_id: qt.id })]);
+  const validDays = Number(setting(s, 'quote.valid_days', 30));
+  await c.query(
+    `update quotes set state = 'sent', sent_at = now(),
+                       valid_until = coalesce(valid_until, (now() at time zone 'America/Los_Angeles')::date + $2::int), customer_id = $3,
+                       subscription_id = $4, livemode = $5, updated_at = now() where id = $1`,
+    [quoteId, validDays, customerId, sub.id, mode === 'live']);
+  await c.query(
+    `update leads set status = 'quoted', customer_id = coalesce(customer_id, $2), first_response_at = coalesce(first_response_at, now()), updated_at = now()
+      where id = $1`, [lead.id, customerId]);
+  await appendEvent(c as never, { subjectKind: 'subscription', subjectId: sub.id, type: 'quote.sent', to: 'quote_ready', actorKind: 'owner', payload: { quote: qt.id, number: qt.number, total: base.total } });
+  await appendEvent(c as never, { subjectKind: 'quote', subjectId: qt.id, type: 'quote.sent', from: 'draft', to: 'sent', actorKind: 'owner', payload: { by: opts.by, total: base.total, optional: withAll.optionalAvailable } });
+  const url = `${opts.base}/quote/${lead.request_token}`;
+  const body = `Hi ${firstName(lead.name)}, it's Josue from Scoop Dogg. Your quote for ${qt.title || 'the job'} is ready: ${url}`;
+  return { qt, lead, total: base.total, url, sms_href: smsHref(lead.phone, body) };
+}
+
+/**
+ * The mail half of sending. Network, so it runs only after the transaction has committed: a
+ * customer must never hold a link to a lead that rolled back (b8-fix2 F17).
+ */
+export async function emailQuote(sent: SentQuote): Promise<string> {
+  const { qt, lead, total, url } = sent;
   // A phone job has no photos to mention and takes the whole amount at once, so its email says
   // that rather than borrowing the funnel quote's wording (b8-fix F15).
-  const phoneJob = result.lead.source_page === 'admin-phone';
+  const phoneJob = lead.source_page === 'admin-phone';
   const what = phoneJob
     ? 'It has the job itemised.'
     : 'It has every line itemised, the photos you sent, and anything optional you can add.';
@@ -471,24 +494,29 @@ export async function sendQuote(q: Queryable, quoteId: string, opts: { by: strin
     : 'You can approve it and pay the deposit on that page, or text me with any questions.';
   // An email-less job is the main phone case; asking the mailer for an empty recipient only
   // writes a failed outbox row and a log warning every time (b8-fix F9).
-  const mail = result.lead.email
+  const mail = lead.email
     ? await sendEmail({
       purpose: 'quote_sent',
-      recipients: { explicit: [result.lead.email] },
+      recipients: { explicit: [lead.email] },
       fromName: 'Josue at Scoop Dogg',
-      subject: `Your quote from Scoop Dogg — ${money(result.total)}`,
+      subject: `Your quote from Scoop Dogg — ${money(total)}`,
       html: `<div style="font-family:system-ui,sans-serif;max-width:560px">
-      <p>Hi ${esc(firstName(result.lead.name))},</p>
-      <p>Here is my quote for ${esc(result.qt.title || 'your job')}: <strong>${money(result.total)}</strong>. ${what}</p>
+      <p>Hi ${esc(firstName(lead.name))},</p>
+      <p>Here is my quote for ${esc(qt.title || 'your job')}: <strong>${money(total)}</strong>. ${what}</p>
       <p><a href="${url}" style="display:inline-block;background:#F4A024;color:#0F2A1F;font-weight:600;padding:12px 20px;border-radius:10px;text-decoration:none">See the quote</a></p>
       <p>${payLine}</p>
       <p>Josue · Scoop Dogg · (805) 869-8070</p></div>`,
     }).catch(() => null)
     : null;
-  return {
-    url, sms_href: smsHref(result.lead.phone, body),
-    email: mail?.state ?? (result.lead.email ? 'failed' : 'none'), number: result.qt.number,
-  };
+  return mail?.state ?? (lead.email ? 'failed' : 'none');
+}
+
+/** Send a draft quote: the transaction first, then the mail. The order is the fix (F17). */
+export async function sendQuote(q: Queryable, quoteId: string, opts: { by: string; base: string; mode?: StripeMode }) {
+  const mode = opts.mode ?? await currentMode();
+  const sent = await inTx(q, (c) => sendQuoteTx(c, quoteId, { by: opts.by, base: opts.base, mode }));
+  const email = await emailQuote(sent);
+  return { url: sent.url, sms_href: sent.sms_href, email, number: sent.qt.number };
 }
 
 // ─────────────────────────────────────────────────────────────── the customer's page

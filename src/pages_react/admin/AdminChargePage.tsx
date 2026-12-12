@@ -9,7 +9,7 @@
  * The weekly plan is the exception and is not charged here — it hands off to the existing invite
  * form, prefilled, because a plan is a subscription and the invite is the thing that sets it up.
  */
-import { useEffect, useMemo, useState, type InputHTMLAttributes } from 'react';
+import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { adminApi, type ChargeForJobResult, type CustomerRow, type RateCard } from '../../lib/adminApi';
 import { chargeAmountProblem, money } from '../../shared/quote-math';
@@ -99,8 +99,11 @@ export default function AdminChargePage() {
   const [canShare, setCanShare] = useState(false);
   const [origin, setOrigin] = useState('');
   // One per form submit. A retried Send on a weak phone signal returns the first link instead of
-  // making a second job (b8-fix F3).
+  // making a second job; any field edited after a send gets a new id, because the same id with a
+  // changed form is a different job (b8-fix F3, b8-fix2 F16).
   const [requestId, setRequestId] = useState('');
+  // The form the current `requestId` was minted for. Compared before every send.
+  const sentFor = useRef('');
   // What the ZIP says before the link is made, not after (b8-fix F11).
   const [zipNote, setZipNote] = useState('');
 
@@ -222,7 +225,7 @@ export default function AdminChargePage() {
     setBusy(true);
     setError('');
     try {
-      const r = await adminApi.chargeForJob({
+      const body = {
         name: form.name.trim(),
         phone: form.phone.trim(),
         email: form.email.trim(),
@@ -232,12 +235,26 @@ export default function AdminChargePage() {
         amount_cents: amountCents,
         ...(customerId && { customer_id: customerId }),
         ...(tierIdForSend && { tier_id: tierIdForSend }),
-        ...(requestId && { request_id: requestId }),
-      });
+      };
+      // The same form retried keeps its id, so a lost response gets the first link back. Any
+      // edit after a send makes a new id: the same key with a changed form is a new job, and the
+      // server refuses it rather than showing one amount and charging another (b8-fix2 F16).
+      const formKey = JSON.stringify(body);
+      let id = requestId;
+      if (!id || sentFor.current !== formKey) {
+        id = newRequestId();
+        sentFor.current = formKey;
+        setRequestId(id);
+      }
+      const r = await adminApi.chargeForJob({ ...body, request_id: id });
       setResult(r);
       setStep('result');
     } catch (e) {
-      setError((e as Error).message);
+      const message = (e as Error).message;
+      // The key already belongs to a different form (a stale tab, a changed normalization).
+      // Retrying the same key can only fail again; the next tap must send a new one.
+      if (/form changed/i.test(message)) { sentFor.current = ''; setRequestId(''); }
+      setError(message);
     } finally {
       setBusy(false);
     }
@@ -278,6 +295,7 @@ export default function AdminChargePage() {
     setError('');
     setCopied(false);
     setRequestId('');
+    sentFor.current = '';
     setZipNote('');
   };
 
@@ -439,7 +457,7 @@ export default function AdminChargePage() {
                   type="button"
                   className={primary}
                   disabled={!whatOk}
-                  onClick={() => { if (!requestId) setRequestId(newRequestId()); setStep('send'); }}
+                  onClick={() => setStep('send')}
                 >
                   Next: send
                 </button>

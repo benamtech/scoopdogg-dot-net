@@ -17,6 +17,7 @@ import AdminLayout from '../../components/admin/AdminLayout';
 import { adminApi, type QuoteOwnerView, type QuotePatch } from '../../lib/adminApi';
 import { quoteTotals, depositFor, needsWrittenContract, money, IMPROVEMENT_DEPOSIT_CEILING_CENTS, WRITTEN_CONTRACT_OVER_CENTS, type QuoteLine } from '../../shared/quote-math';
 import { jobKindLabel } from '../../shared/quote-contract';
+import { isDialable } from '../../shared/contact';
 
 type EditLine = { key: string; description: string; amount: string; optional: boolean };
 
@@ -111,7 +112,7 @@ export default function AdminQuotePage() {
   const draft = q.state === 'draft';
   const first = lead.name.replace(/^DEMO—/, '').split(' ')[0];
   const fullLink = view.link ? `${window.location.origin}${view.link}` : '';
-  const smsAgain = lead.phone && fullLink
+  const smsAgain = isDialable(lead.phone) && fullLink
     ? `sms:+1${lead.phone.replace(/\D/g, '').slice(-10)}?&body=${encodeURIComponent(`Hi ${first}, it's Josue from Scoop Dogg. Your quote is here: ${fullLink}`)}`
     : null;
   const balance = (q.total_cents ?? 0) - (q.deposit_paid_at ? q.deposit_cents ?? 0 : 0);
@@ -133,6 +134,7 @@ export default function AdminQuotePage() {
             {lead.notes && <p className="mt-3 whitespace-pre-wrap text-base text-dark">{lead.notes}</p>}
             <p className="mt-3 text-sm text-dark/60">{[lead.address, lead.city].filter(Boolean).join(', ')}
               {view.road && <> · about {view.road.minutes} min drive ({view.road.miles} mi){view.road.place ? `, ${view.road.place}` : ''}</>}</p>
+            {lead.out_of_area && <p className="mt-1 text-sm font-medium text-amber-700" data-out-of-area>Out of area — a longer drive.</p>}
             {view.photos.length > 0 && (
               <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4" data-quote-photos>
                 {view.photos.map((p) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt="Customer photo" className="aspect-square w-full rounded-lg object-cover" /></a>)}

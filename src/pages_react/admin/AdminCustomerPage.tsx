@@ -11,6 +11,7 @@ import { useParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import RecordPayment from '../../components/admin/RecordPayment';
 import { adminApi } from '../../lib/adminApi';
+import { isDialable } from '../../shared/contact';
 
 const money = (c: number | null | undefined) => (c == null ? '—' : `${c < 0 ? '−' : ''}$${(Math.abs(c) / 100).toLocaleString('en-US', { minimumFractionDigits: Math.abs(c) % 100 ? 2 : 0 })}`);
 const date = (d: string | null | undefined) => (d ? new Date(d.length === 10 ? `${d}T12:00:00Z` : d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: d.length === 10 ? 'UTC' : undefined }) : '—');
@@ -47,8 +48,8 @@ export default function AdminCustomerPage() {
           <>
             <h1 className="mt-2 font-serif text-h2 text-forest-900" data-customer-name>{c.name}</h1>
             <div className="mt-2 flex flex-wrap gap-2">
-              {c.phone && <a className="btn-secondary btn-sm" href={`tel:${c.phone}`}>Call {c.phone}</a>}
-              {c.phone && <a className="btn-ghost btn-sm" href={`sms:${c.phone}`}>Text</a>}
+              {isDialable(c.phone) && <a className="btn-secondary btn-sm" href={`tel:${c.phone}`}>Call {c.phone}</a>}
+              {isDialable(c.phone) && <a className="btn-ghost btn-sm" href={`sms:${c.phone}`}>Text</a>}
               {c.email && <a className="btn-ghost btn-sm" href={`mailto:${c.email}`}>{c.email}</a>}
             </div>
             <p className="mt-3 text-sm text-ink-500">Customer since {date(c.created_at)} · {money(d.totals.paid_cents)} paid in all{d.totals.open_invoices ? ` · ${d.totals.open_invoices} open invoice${d.totals.open_invoices === 1 ? '' : 's'}` : ''}</p>

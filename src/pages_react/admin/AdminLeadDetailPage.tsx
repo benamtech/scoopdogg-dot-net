@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Save } from 'lucide-react';
 import { adminApi, type CustomLead, type RequestPhoto, type QuoteSummary } from '../../lib/adminApi';
 import { jobKindLabel } from '../../shared/quote-contract';
+import { isDialable } from '../../shared/contact';
 import { money } from '../../shared/quote-math';
 import { serviceLabel } from '../../lib/serviceLabel';
 import type { Lead, LeadStatus } from '../../lib/types';
@@ -118,16 +119,17 @@ export default function AdminLeadDetailPage() {
               <div>
                 <h1 className="font-serif text-2xl text-dark">{lead.name}</h1>
                 <p className="text-dark/50 text-sm mt-1">{/^\d{5}$/.test(lead.city ?? '') ? `ZIP ${lead.city}` : lead.city}</p>
+                {lead.out_of_area && <p className="mt-1 text-sm font-medium text-amber-700" data-out-of-area>Out of area — a longer drive.</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <a href={`tel:${lead.phone}`} className="btn-primary btn-sm">Call</a>
-                  <a href={`sms:${lead.phone}`} className="btn-ghost btn-sm">Text</a>
+                  {isDialable(lead.phone) && <a href={`tel:${lead.phone}`} className="btn-primary btn-sm">Call</a>}
+                  {isDialable(lead.phone) && <a href={`sms:${lead.phone}`} className="btn-ghost btn-sm">Text</a>}
                 </div>
               </div>
               <StatusBadge status={lead.status} />
             </div>
 
             <InfoRow label="Email" value={lead.email} />
-            <InfoRow label="Phone" value={lead.phone} />
+            <InfoRow label="Phone" value={isDialable(lead.phone) ? lead.phone : undefined} />
             <InfoRow label="Address" value={lead.address} />
             <InfoRow label={/^\d{5}$/.test(lead.city ?? '') ? 'ZIP' : 'City'} value={lead.city} />
             <InfoRow label="Service" value={serviceLabel(lead.service_slug)} />
@@ -227,18 +229,22 @@ export default function AdminLeadDetailPage() {
           <div className="bg-cream rounded-card p-5 border border-sage-light">
             <p className="text-xs text-dark/40 uppercase tracking-wider font-semibold mb-3">Quick Actions</p>
             <div className="flex flex-col gap-2">
-              <a
-                href={`tel:${lead.phone}`}
-                className="flex items-center gap-2 px-4 py-2.5 bg-white rounded-xl text-sm font-medium text-dark hover:bg-sage-light transition-colors border border-sage-light"
-              >
-                📞 Call {lead.name.split(' ')[0]}
-              </a>
-              <a
-                href={`sms:${lead.phone}`}
-                className="flex items-center gap-2 px-4 py-2.5 bg-white rounded-xl text-sm font-medium text-dark hover:bg-sage-light transition-colors border border-sage-light"
-              >
-                💬 Text {lead.name.split(' ')[0]}
-              </a>
+              {isDialable(lead.phone) && (
+                <a
+                  href={`tel:${lead.phone}`}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-white rounded-xl text-sm font-medium text-dark hover:bg-sage-light transition-colors border border-sage-light"
+                >
+                  📞 Call {lead.name.split(' ')[0]}
+                </a>
+              )}
+              {isDialable(lead.phone) && (
+                <a
+                  href={`sms:${lead.phone}`}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-white rounded-xl text-sm font-medium text-dark hover:bg-sage-light transition-colors border border-sage-light"
+                >
+                  💬 Text {lead.name.split(' ')[0]}
+                </a>
+              )}
               <a
                 href={`mailto:${lead.email}`}
                 className="flex items-center gap-2 px-4 py-2.5 bg-white rounded-xl text-sm font-medium text-dark hover:bg-sage-light transition-colors border border-sage-light"

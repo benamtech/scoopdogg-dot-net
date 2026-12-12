@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { adminApi } from '../../lib/adminApi';
+import { isDialable } from '../../shared/contact';
 
 const at = (t: string | null) => (t ? new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : null);
 
@@ -25,7 +26,7 @@ export default function AdminVisitPage() {
             <h1 className="mt-2 font-serif text-h2 text-forest-900" data-visit>{v.name}</h1>
             <p className="text-base text-ink-700">{new Date(`${v.day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })} · {v.service_name}</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              {v.phone && <a className="btn-secondary btn-sm" href={`tel:${v.phone}`}>Call</a>}
+              {isDialable(v.phone) && <a className="btn-secondary btn-sm" href={`tel:${v.phone}`}>Call</a>}
               <a className="btn-ghost btn-sm" href={`https://maps.google.com/?q=${encodeURIComponent(`${v.address}, ${v.city}`)}`} target="_blank" rel="noreferrer">Map</a>
               <a className="btn-ghost btn-sm" href={`/admin/customers/${v.customer_id}`}>Customer</a>
               {v.state === 'scheduled' && <a className="btn-primary btn-sm" href="/admin/today">Mark done on Today</a>}
