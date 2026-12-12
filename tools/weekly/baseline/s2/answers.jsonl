@@ -183,9 +183,9 @@
 {"engine": "aio", "prompt_id": "p13", "ok": true, "mentions": true, "first": false}
 {"engine": "aio", "prompt_id": "p14", "ok": true, "mentions": true, "first": false}
 {"engine": "aio", "prompt_id": "p15", "ok": true, "mentions": false, "first": false}
-{"engine": "aio", "prompt_id": "p16", "ok": true, "mentions": false, "first": false}
+{"engine": "aio", "prompt_id": "p16", "ok": true, "mentions": true, "first": false}
 {"engine": "aio", "prompt_id": "p17", "ok": true, "mentions": false, "first": false}
-{"engine": "aio", "prompt_id": "p18", "ok": true, "mentions": false, "first": false}
+{"engine": "aio", "prompt_id": "p18", "ok": true, "mentions": true, "first": false}
 {"engine": "aio", "prompt_id": "p19", "ok": false, "mentions": false, "first": false}
 {"engine": "aio", "prompt_id": "p20", "ok": true, "mentions": false, "first": false}
 {"engine": "pplx", "prompt_id": "p01", "ok": true, "mentions": true, "first": true}

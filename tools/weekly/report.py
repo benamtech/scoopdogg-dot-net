@@ -727,8 +727,10 @@ def section_sql(out, status, metrics):
         ["Payments, last 7 days", payments_this, f"{fmt_int(base['pay_count'])} all time", "—"],
         ["Revenue, last 7 days", fmt_usd(pay_usd, 2) if pay_usd is not None else payments_this,
          f"{fmt_usd(base['pay_usd'], 2)} all time", "—"],
-        ["Active subscriptions", subs_this, f"{base['active']} ({base['trialing']} trialing)",
-         signed(active - base["active"]) if active is not None else "—"],
+        ["Active subscriptions", subs_this,
+         (f"{base['active']} ({base['trialing']} trialing)" if base["active"] is not None
+          else "in the private repo"),
+         signed(active - base["active"]) if active is not None and base["active"] is not None else "—"],
         ["Trialing subscriptions",
          (fmt_int(trialing) if trialing is not None
           else ("not in weekly query" if sub_rows is not None else subs_this)),
@@ -753,7 +755,8 @@ def section_sql(out, status, metrics):
     metrics.add("sql", "payments_usd", round(pay_usd, 2) if pay_usd is not None else None,
                 base["pay_usd"], None, "USD")
     metrics.add("sql", "subscriptions_active", active, base["active"],
-                active - base["active"] if active is not None else None, "subscriptions")
+                active - base["active"] if active is not None and base["active"] is not None else None,
+                "subscriptions")
     metrics.add("sql", "subscriptions_trialing", trialing, base["trialing"], None, "subscriptions")
     return "\n".join(lines)
 

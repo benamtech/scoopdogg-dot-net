@@ -102,7 +102,7 @@ jobs:
           trap 'rm -f "$KEY"' EXIT
           printf '%s\n' "$MEASUREMENTS_DEPLOY_KEY" > "$KEY"
           mkdir -p "$HOME/.ssh"
-          ssh-keyscan -t ed25519 github.com >> "$HOME/.ssh/known_hosts" 2>/dev/null
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> "$HOME/.ssh/known_hosts"  # pinned from https://api.github.com/meta
           export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
           URL="git@github.com:benamtech/scoopdogg-measurements.git"
           rm -rf /tmp/measurements

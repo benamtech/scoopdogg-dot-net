@@ -62,7 +62,8 @@ BUDGET = 1.50
 SURFACES = ("gsc", "ga4", "sql", "census", "geogrid")
 
 
-KEEP_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TERM", "USER", "LOGNAME", "SHELL", "TMPDIR")
+KEEP_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TERM", "USER", "LOGNAME", "SHELL", "TMPDIR",
+            "WEEKLY_BASELINE", "LD_LIBRARY_PATH")
 
 
 def base_env():
