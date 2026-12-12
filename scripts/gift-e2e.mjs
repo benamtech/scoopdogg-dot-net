@@ -240,7 +240,18 @@ try {
   await page.waitForURL(/checkout\.stripe\.com/, { timeout: 60_000 }).catch(() => {});
 
   const selectCard = async () => {
+    // Stripe asks for the email first when the session has none, and the card fields stay hidden until the
+    // "Card" radio is chosen (seen on the 12-12 failure screenshot).
+    const email = page.locator('#email');
+    if (await email.isVisible().catch(() => false) && !(await email.inputValue().catch(() => ''))) {
+      await email.fill(body.giver_email).catch(() => {});
+    }
     for (let i = 0; i < 3; i++) {
+      if (await page.locator('#cardNumber').isVisible().catch(() => false)) return;
+      await page.getByRole('radio', { name: /^card$/i }).check({ timeout: 5000, force: true }).catch(() => {});
+      if (await page.locator('#cardNumber').waitFor({ timeout: 5000 }).then(() => true, () => false)) return;
+      await page.getByText('Card', { exact: true }).first().click({ timeout: 5000 }).catch(() => {});
+      if (await page.locator('#cardNumber').waitFor({ timeout: 5000 }).then(() => true, () => false)) return;
       if (await page.locator('#cardNumber').isVisible().catch(() => false)) return;
       await page.getByTestId('card-accordion-item').click({ timeout: 5000 }).catch(() => {});
       if (await page.locator('#cardNumber').waitFor({ timeout: 5000 }).then(() => true, () => false)) return;
