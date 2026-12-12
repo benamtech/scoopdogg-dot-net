@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react';
 import { adminApi, type CustomerRow } from '../../lib/adminApi';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { useAdminAreas } from '../../lib/useAdminAreas';
+import { showsPhone } from '../../shared/contact';
 
 const money = (c: number | null) => (c == null ? '—' : `$${(c / 100).toFixed(0)}`);
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -32,6 +33,32 @@ export default function AdminCustomersPage() {
 
   const load = async () => { try { setRows((await adminApi.customers()).customers); } catch (e) { setError((e as Error).message); } };
   useEffect(() => { load(); }, []);
+  // The "Charge for a job" screen hands a weekly plan over here in sessionStorage, never in the
+  // URL: GA4 runs on every page and `page_location` would carry the customer's name, phone,
+  // email and home address to Google (b8-fix F4). Old `?invite=1&name=…` links still fill the
+  // form once, and the query is stripped from the address bar on mount.
+  useEffect(() => {
+    type InvitePrefill = { name?: string; phone?: string; email?: string; address?: string; price?: string };
+    let prefill: InvitePrefill | null = null;
+    try {
+      const raw = sessionStorage.getItem('sd-invite-prefill');
+      if (raw) { sessionStorage.removeItem('sd-invite-prefill'); prefill = JSON.parse(raw) as InvitePrefill; }
+    } catch { prefill = null; }
+    const p = new URLSearchParams(window.location.search);
+    const legacy = p.get('invite') === '1';
+    if (legacy && window.history.replaceState) window.history.replaceState(null, '', window.location.pathname);
+    if (!prefill && !legacy) return;
+    const value = (k: keyof InvitePrefill) => prefill?.[k] ?? (legacy ? p.get(k) ?? '' : '');
+    setForm({
+      ...BLANK,
+      name: value('name'),
+      email: value('email'),
+      phone: value('phone'),
+      address: value('address'),
+      price: value('price'),
+    });
+    setOpen(true);
+  }, []);
 
   const send = async () => {
     setBusy(true); setError(''); setNote('');
@@ -126,11 +153,14 @@ export default function AdminCustomersPage() {
                 <tbody className="divide-y divide-line">
                   {rows.map((c) => {
                     const s = status(c);
+                    // `customers.phone` holds `email:<address>` for an email-only person: the
+                    // address belongs in the email column, not as a fake number (F19/F25).
+                    const contact = [showsPhone(c.phone) ? c.phone : '', c.email].filter(Boolean).join(' · ');
                     return (
                       <tr key={c.id}>
                         <td className="px-4 py-3">
                           <a className="font-medium text-forest-900 underline" href={`/admin/customers/${c.id}`}>{c.name}</a>
-                          <span className="block text-ink-500">{c.phone}{c.email ? ` · ${c.email}` : ''}</span>
+                          <span className="block text-ink-500">{contact}</span>
                         </td>
                         <td className="px-4 py-3 text-ink-700">{c.address ?? '—'}{c.area_name ? `, ${c.area_name}` : ''}</td>
                         <td className="px-4 py-3 text-ink-700">{c.frequency === 'one_time' ? 'One time' : c.service_weekday == null ? '—' : DAYS[c.service_weekday]}</td>

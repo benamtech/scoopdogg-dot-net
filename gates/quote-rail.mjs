@@ -2,7 +2,7 @@
  * A particular job can be quoted, approved and paid for — deposit and balance — with AMTECH's fee
  * on both, and California's rules on install work hold at every step.
  *
- *   node gates/quote-rail.mjs [--static]
+ *   node gates/quote-rail.mjs [--static] [--concurrency]
  *
  * WHAT IT RUNS. Every transition in server/lib/quotes.ts, through the shipped functions, with this
  * gate's own client inside a transaction that is always rolled back — so no lead, quote, customer
@@ -10,6 +10,12 @@
  * test card in a headless browser, then the balance charged off-session to the card that deposit
  * saved. Each fee is compared with the platform's own ApplicationFee object, a different path to
  * the same fact.
+ *
+ * SECTION J IS OPT-IN. Three charges at once on the real three-connection pool is the one case
+ * that cannot run inside the rolled-back transaction (its whole point is three separate commits).
+ * It runs only with `--concurrency` and only when `DATABASE_URL` points at this machine. Even then
+ * its `events` rows stay, because events is append-only by trigger: the gate counts them and says
+ * so. Without the flag, a second run leaves the row counts exactly as the first did.
  *
  * WHAT IT DOES NOT TOUCH. Mail goes to Resend's sandbox (SD_FORCE_DEMO with a resend.dev address),
  * never to the owner or a person, and the outbox rows it leaves are counted and removed. The
@@ -31,6 +37,14 @@ const STAMP = Date.now().toString().slice(-8);
 process.env.SD_FORCE_DEMO = '1';
 process.env.SD_DEMO_ADDRESS = `delivered+sd-quote-rail-${STAMP}@resend.dev`;
 const LIVE = !process.argv.includes('--static');
+// Section J commits on the real pool; it is opt-in and refused off this machine (b8-fix3 F24).
+const CONCURRENCY = process.argv.includes('--concurrency');
+const LOCAL_DB = (() => {
+  try {
+    const host = new URL(process.env.DATABASE_URL).hostname;
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  } catch { return false; }
+})();
 
 let pass = 0, fail = 0, skip = 0;
 const ok = (w, d = '') => { pass++; console.log(`  PASS  ${w}${d ? ` — ${d}` : ''}`); };
@@ -47,8 +61,9 @@ const p = (f) => path.resolve(out, f);
 const M = await import(p('src/shared/quote-math.js'));
 const K = await import(p('src/shared/quote-contract.js'));
 const Q = await import(p('server/lib/quotes.js'));
+const C = await import(p('server/lib/charge.js'));
 const { get: getPhoto } = await import(p('server/lib/photos.js'));
-const { growthBoard } = await import(p('server/lib/growth.js'));
+const { growthBoard, whereTimeGoes } = await import(p('server/lib/growth.js'));
 
 // ───────────────────────────────────────────────────────────── A. the arithmetic
 console.log('A. the arithmetic, and California\'s numbers in it');
@@ -91,6 +106,8 @@ const jpeg = (n) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer
 const setSetting = (k, v) => c.query(`update settings set value = $2::jsonb where key = $1`, [k, JSON.stringify(v)]);
 
 let resolveStripe = null;
+// Section J runs three charges on the real pool, which commits; the finally removes those rows.
+let pool = null;
 try {
   await c.query('begin');
   const phone = `805555${STAMP.slice(-4)}`;
@@ -341,10 +358,255 @@ try {
     const { rows: [q4] } = await c.query(`select q.state, s.state as sub from quotes q join subscriptions s on s.id = q.subscription_id where q.id = $1`, [rev.id]);
     check(ve.stage === 'expired' && q4.state === 'expired' && q4.sub === 'cancelled', 'a quote past its date reads as expired, and its job is cancelled');
   }
+
+  // ─────────────────────────────────────────────────────────── I. the phone charge
+  // The admin's "Charge for a job" chain, through the shipped functions inside this same
+  // rolled-back transaction: a lead the owner makes, one line, the whole amount as the deposit,
+  // and the customer link. No Checkout call is made here; the customer's accept makes it.
+  console.log('\nI. the owner charges a job from the phone');
+  check((await refuses(() => C.chargeForJob(c, {
+    name: `DEMO—Phone ${STAMP}`, phone: `805559${STAMP.slice(-4)}`, email: email('phone'), address: '1 Phone St', postal_code: '93030',
+    description: 'One-time cleanup', amount_cents: 0,
+  }, { by: BY, base: BASE, mode: 'test' }), 'amount')).refused, 'a zero amount is refused');
+  check((await refuses(() => C.createAdminLead(c, {
+    name: 'A', phone: '8055550100', address: '1 Phone St', postal_code: '9303',
+  }, BY), 'postal_code')).refused, 'a four-digit ZIP is refused');
+  const phoneJob = await C.chargeForJob(c, {
+    name: `DEMO—Phone ${STAMP}`, phone: `805559${STAMP.slice(-4)}`, email: email('phone'), address: '1 Phone St', postal_code: '93030',
+    description: 'One-time dog poop cleanup', amount_cents: 9_900,
+  }, { by: BY, base: BASE, mode: 'test' });
+  check(phoneJob.quote.state === 'sent' && phoneJob.quote.deposit_mode === 'fixed' && phoneJob.quote.deposit_fixed_cents === 9_900,
+    'the phone job is sent with the whole amount as a fixed deposit', `${phoneJob.quote.state}/${phoneJob.quote.deposit_fixed_cents}`);
+  const { rows: [phoneLine] } = await c.query(`select description, amount_cents, optional from quote_lines where quote_id = $1`, [phoneJob.quote.id]);
+  check(phoneLine?.amount_cents === 9_900 && phoneLine.optional === false, 'it carries one required line for the amount', `${phoneLine?.amount_cents}`);
+  check(phoneJob.out_of_area === false && phoneJob.url.includes('/quote/'), 'a served ZIP is not flagged, and the link is the quote page', phoneJob.url.split('/quote/')[0] + '/quote/<token>');
+  const outside = await C.createAdminLead(c, {
+    name: `DEMO—Outside ${STAMP}`, phone: `805557${STAMP.slice(-4)}`, address: '1 Far St', postal_code: '90210',
+  }, BY);
+  check(outside.out_of_area === true, 'an out-of-area ZIP is allowed and flagged', outside.lead.city);
+  const { rows: [outsideRow] } = await c.query(`select out_of_area from leads where id = $1`, [outside.lead.id]);
+  check(outsideRow?.out_of_area === true, 'the flag is on the lead, not only in the response (F11)');
+
+  // F1: a contact with no phone is keyed by the address, never a shared placeholder.
+  {
+    const a = await C.chargeForJob(c, {
+      name: `DEMO—Email A ${STAMP}`, phone: '', email: email('a1'), address: '1 Mail St', postal_code: '93030',
+      description: 'One-time cleanup', amount_cents: 5_000,
+    }, { by: BY, base: BASE, mode: 'test' });
+    const b = await C.chargeForJob(c, {
+      name: `DEMO—Email B ${STAMP}`, phone: '', email: email('b1'), address: '2 Mail St', postal_code: '93030',
+      description: 'One-time cleanup', amount_cents: 5_000,
+    }, { by: BY, base: BASE, mode: 'test' });
+    check(a.quote.customer_id !== b.quote.customer_id,
+      'two email-only jobs are two customers, never one shared placeholder',
+      a.quote.customer_id === b.quote.customer_id ? 'same customer' : 'two customers');
+  }
+
+  // F2: a phone already on file is found in the format booking and invites write, not duplicated.
+  {
+    const evePhone = `80552${STAMP.slice(-5)}`;
+    const eveFormatted = `(${evePhone.slice(0, 3)}) ${evePhone.slice(3, 6)}-${evePhone.slice(6)}`;
+    const { rows: [eve] } = await c.query(
+      `insert into customers (name, phone, email) values ($1, $2, '') returning id`, [`Gate Eve ${STAMP}`, eveFormatted]);
+    const before = Number((await c.query(`select count(*)::int n from customers`)).rows[0].n);
+    const job = await C.chargeForJob(c, {
+      name: `Gate Eve ${STAMP}`, phone: evePhone, email: '', address: '3 Eve St', postal_code: '93030',
+      description: 'One-time cleanup', amount_cents: 6_000,
+    }, { by: BY, base: BASE, mode: 'test' });
+    const after = Number((await c.query(`select count(*)::int n from customers`)).rows[0].n);
+    check(after === before && job.quote.customer_id === eve.id,
+      'a typed phone lands on the customer who already has it', `${before} -> ${after}, same=${job.quote.customer_id === eve.id}`);
+  }
+
+  // F3: one form submit is one job, even when the tap is repeated.
+  {
+    const requestId = `gate-${STAMP}-retry`;
+    const body = {
+      name: `DEMO—Retry ${STAMP}`, phone: `805556${STAMP.slice(-4)}`, email: email('retry'), address: '4 Retry St',
+      postal_code: '93030', description: 'One-time cleanup', amount_cents: 7_000, request_id: requestId,
+    };
+    const first = await C.chargeForJob(c, body, { by: BY, base: BASE, mode: 'test' });
+    const second = await C.chargeForJob(c, body, { by: BY, base: BASE, mode: 'test' });
+    const n = Number((await c.query(`select count(*)::int n from leads where request_key = $1`, [requestId])).rows[0].n);
+    check(second.quote.id === first.quote.id && second.url === first.url && n === 1,
+      'a retried tap returns the first quote and link, not a second job', `${n} lead(s)`);
+  }
+
+  // F16: the same key is only the same job while the form is the same.
+  {
+    const requestId = `gate-${STAMP}-changed`;
+    const body = {
+      name: `DEMO—Changed ${STAMP}`, phone: `805558${STAMP.slice(-4)}`, email: email('changed'), address: '4 Changed St',
+      postal_code: '93030', description: 'One-time cleanup', amount_cents: 5_000, request_id: requestId,
+    };
+    await C.chargeForJob(c, body, { by: BY, base: BASE, mode: 'test' });
+    const changed = await refuses(() => C.chargeForJob(c, { ...body, amount_cents: 12_000 }, { by: BY, base: BASE, mode: 'test' }), 'request_changed');
+    const same = await C.chargeForJob(c, body, { by: BY, base: BASE, mode: 'test' });
+    check(changed.refused && Boolean(same.quote?.id),
+      'an edited form under the same key is refused, not replayed', changed.code);
+  }
+
+  // F18: a shared household email must never merge two people. A job with a phone is matched on
+  // the phone; the email is only the key for a job that has no usable phone.
+  {
+    const familyEmail = email('household');
+    const halPhone = `80551${STAMP.slice(-5)}`;
+    const { rows: [hal] } = await c.query(
+      `insert into customers (name, phone, email) values ($1, $2, $3) returning id`,
+      [`Gate Hal ${STAMP}`, `(${halPhone.slice(0, 3)}) ${halPhone.slice(3, 6)}-${halPhone.slice(6)}`, familyEmail]);
+    const hana = await C.chargeForJob(c, {
+      name: `Gate Hana ${STAMP}`, phone: `80557${STAMP.slice(-5)}`, email: familyEmail, address: '9 Hana St',
+      postal_code: '93030', description: 'One-time cleanup', amount_cents: 5_500,
+    }, { by: BY, base: BASE, mode: 'test' });
+    check(hana.quote.customer_id !== hal.id,
+      'a different person on the same household email is a different customer', `same=${hana.quote.customer_id === hal.id}`);
+    const solo = { name: `Gate Solo ${STAMP}`, phone: '', email: email('solo'), address: '10 Solo St', postal_code: '93030', description: 'One-time cleanup', amount_cents: 5_500 };
+    const firstSolo = await C.chargeForJob(c, solo, { by: BY, base: BASE, mode: 'test' });
+    const secondSolo = await C.chargeForJob(c, solo, { by: BY, base: BASE, mode: 'test' });
+    check(firstSolo.quote.customer_id === secondSolo.quote.customer_id,
+      'an email-only job still finds the person already on file by that address',
+      `same=${firstSolo.quote.customer_id === secondSolo.quote.customer_id}`);
+  }
+
+  // F20: a corrected number typed after picking the customer is the one on the job.
+  {
+    const { rows: [seven] } = await c.query(
+      `insert into customers (name, phone, email) values ($1, '8055550', '') returning id`, [`Gate Seven ${STAMP}`]);
+    const typedPhone = `80559${STAMP.slice(-5)}`;
+    const fixed = await C.chargeForJob(c, {
+      name: `Gate Seven ${STAMP}`, phone: typedPhone, email: '', address: '7 Seven St', postal_code: '93030',
+      customer_id: seven.id, description: 'One-time cleanup', amount_cents: 4_500,
+    }, { by: BY, base: BASE, mode: 'test' });
+    const { rows: [typed] } = await c.query(`select phone from leads where id = $1`, [fixed.lead.id]);
+    const formatted = `(${typedPhone.slice(0, 3)}) ${typedPhone.slice(3, 6)}-${typedPhone.slice(6)}`;
+    check(fixed.quote.customer_id === seven.id && typed?.phone === formatted,
+      'a typed number wins over a record whose phone is not dialable', typed?.phone);
+  }
+
+  // F7: an amount is a whole number of cents, at least Stripe's floor.
+  for (const [label, amount] of [['a string', '9900'], ['a boolean', true], ['1 cent', 1], ['49 cents', 49]]) {
+    const r = await refuses(() => C.chargeForJob(c, {
+      name: `DEMO—Amount ${STAMP}`, phone: '8055550100', address: '5 Amount St', postal_code: '93030',
+      description: 'One-time cleanup', amount_cents: amount,
+    }, { by: BY, base: BASE, mode: 'test' }), 'amount');
+    check(r.refused, `NEGATIVE CONTROL: ${label} is refused as an amount`);
+  }
+
+  // F8: a price from the rate card is checked against the card.
+  {
+    const { rows: [tier] } = await c.query(
+      `select id, price_cents from service_tiers where price_cents is not null and status = 'active' order by price_cents limit 1`);
+    const bad = await refuses(() => C.chargeForJob(c, {
+      name: `DEMO—Tier ${STAMP}`, phone: '8055550101', address: '6 Tier St', postal_code: '93030',
+      description: 'One-time cleanup', amount_cents: 1_234, tier_id: tier.id,
+    }, { by: BY, base: BASE, mode: 'test' }), 'tier_amount');
+    const good = await C.chargeForJob(c, {
+      name: `DEMO—Tier ok ${STAMP}`, phone: '8055550102', address: '6 Tier St', postal_code: '93030',
+      description: 'One-time cleanup', amount_cents: tier.price_cents, tier_id: tier.id,
+    }, { by: BY, base: BASE, mode: 'test' });
+    check(bad.refused && good.quote.state === 'sent',
+      'a typed amount that disagrees with the tier is refused; the tier price is sent', `refused=${bad.refused}`);
+  }
+
+  // F9: a phone-only job has no recipient to mail, so it must not ask the mailer for one.
+  {
+    const noEmail = await C.chargeForJob(c, {
+      name: `DEMO—Phone only ${STAMP}`, phone: `805553${STAMP.slice(-4)}`, email: '', address: '8 No Mail St',
+      postal_code: '93030', description: 'One-time cleanup', amount_cents: 3_000,
+    }, { by: BY, base: BASE, mode: 'test' });
+    check(noEmail.email === 'none' && Boolean(noEmail.sms_href),
+      'an email-less job says there is no email and offers the text link', noEmail.email);
+  }
+
+  // F5: a job the owner closed on the phone is not a "first response".
+  {
+    const before = (await whereTimeGoes(c)).first_response.answered;
+    await C.chargeForJob(c, {
+      name: `Gate Phone KPI ${STAMP}`, phone: `805554${STAMP.slice(-4)}`, email: email('kpi'), address: '7 KPI St',
+      postal_code: '93030', description: 'One-time cleanup', amount_cents: 4_000,
+    }, { by: BY, base: BASE, mode: 'test' });
+    const after = (await whereTimeGoes(c)).first_response.answered;
+    check(after === before, 'a phone job does not count as a first response', `${before} -> ${after}`);
+  }
+
+  // F14: a job paid in full settles when it is completed, so the board does not count it as owed.
+  {
+    const owedBefore = (await whereTimeGoes(c)).balances_owed.jobs;
+    // The accept is the one step set here rather than called: in --static there is no Stripe to
+    // make its Checkout, and the behaviour under test is the completion and the board.
+    await c.query(
+      `update quotes set state = 'accepted', accepted_at = now(), total_cents = $2, deposit_cents = $2 where id = $1`,
+      [phoneJob.quote.id, 9_900]);
+    await Q.recordQuotePayment(c, phoneJob.quote.id, 'quote_deposit', {
+      id: `pi_gate_${STAMP}`, amount_received: 9_900, application_fee_amount: 0, payment_method: null,
+    }, { mode: 'test', account: 'acct_gate', base: BASE });
+    const done = await Q.completeQuoteJob(c, phoneJob.quote.id, { by: BY, method: 'link', base: BASE });
+    const { rows: [settled] } = await c.query(
+      `select balance_paid_at, completed_at from quotes where id = $1`, [phoneJob.quote.id]);
+    const owedAfter = (await whereTimeGoes(c)).balances_owed.jobs;
+    check(done.balance === 0 && done.paid && Boolean(settled.balance_paid_at) && Boolean(settled.completed_at),
+      'a job paid in full settles when it is completed');
+    check(owedAfter === owedBefore, 'it is not counted as a balance owed', `${owedBefore} -> ${owedAfter}`);
+  }
+
+  // ─────────────────────────────────────────────────────────── J. three taps at once
+  // F17: with the Stripe mode read and the mail sent inside the transaction, each charge held one
+  // of the pool's three connections while waiting for another (the settings read, the outbox
+  // write, the provider call). Three at once stalled for 8 s and answered 500. These three run on
+  // `db()`, the real pool, with no mode passed — the handler passes none either, so the mode is
+  // read the way production reads it.
+  //
+  // This is the one section that commits, so it is opt-in and local-only (b8-fix3 F24): the gate's
+  // promise is that nothing outlives it, and `events` cannot be deleted. Without `--concurrency`
+  // it is skipped and the row counts are unchanged run to run.
+  console.log('\nJ. three charges at once on the three-connection pool');
+  if (!CONCURRENCY) {
+    skipped('three charges at once on the pool', 'opt in with --concurrency on a local database; it commits, and its events rows are append-only');
+  } else if (!LOCAL_DB) {
+    skipped('three charges at once on the pool', 'refused: DATABASE_URL is not this machine, and this case commits');
+  } else {
+    const { db } = await import(p('server/lib/db.js'));
+    pool = db();
+    const started = Date.now();
+    const states = await Promise.all([0, 1, 2].map((i) => C.chargeForJob(pool, {
+      name: `DEMO—Pool ${i} ${STAMP}`, phone: `80555${i}${STAMP.slice(-4)}`, email: email(`pool${i}`),
+      address: `${i + 1} Pool St`, postal_code: '93030', description: 'One-time cleanup', amount_cents: 6_000 + i,
+      request_id: `gate-pool-${STAMP}-${i}`,
+    }, { by: BY, base: BASE }).then((r) => r.quote.state, (e) => `failed:${e?.message ?? e}`)));
+    check(states.every((s) => s === 'sent'),
+      'three charges at once all send on a pool of three', `${states.join(' ')} in ${Date.now() - started}ms`);
+  }
 } catch (e) {
   no('the gate ran to the end', String(e?.message ?? e).split('\n')[0].slice(0, 300));
 } finally {
   await c.query('rollback').catch(() => {});
+  // The pool-based F17 case commits its rows; remove them by the prefix its request keys carry.
+  // Its `events` rows cannot be removed — `events` is append-only by trigger — so they are counted
+  // and named here rather than deleted by a statement that always fails (b8-fix3 F24).
+  if (pool) {
+    const { rows: made } = await pool.query(
+      `select id, customer_id from leads where request_key like $1`, [`gate-pool-${STAMP}-%`]).catch(() => ({ rows: [] }));
+    let eventsLeft = 0;
+    if (made.length) {
+      const ids = made.map((r) => r.id);
+      const custs = [...new Set(made.map((r) => r.customer_id).filter(Boolean))];
+      eventsLeft += Number((await pool.query(
+        `select count(*)::int n from events where subject_kind = 'quote' and subject_id in (select id from quotes where lead_id = any($1::uuid[]))`, [ids]
+      ).catch(() => ({ rows: [{ n: 0 }] }))).rows[0].n);
+      await pool.query(`delete from quote_lines where quote_id in (select id from quotes where lead_id = any($1::uuid[]))`, [ids]).catch(() => {});
+      await pool.query(`delete from quotes where lead_id = any($1::uuid[])`, [ids]).catch(() => {});
+      if (custs.length) {
+        eventsLeft += Number((await pool.query(
+          `select count(*)::int n from events where subject_kind = 'subscription' and subject_id in (select id from subscriptions where customer_id = any($1::uuid[]))`, [custs]
+        ).catch(() => ({ rows: [{ n: 0 }] }))).rows[0].n);
+        await pool.query(`delete from subscriptions where customer_id = any($1::uuid[])`, [custs]).catch(() => {});
+        await pool.query(`delete from properties where customer_id = any($1::uuid[])`, [custs]).catch(() => {});
+      }
+      await pool.query(`delete from leads where id = any($1::uuid[])`, [ids]).catch(() => {});
+      if (custs.length) await pool.query(`delete from customers where id = any($1::uuid[])`, [custs]).catch(() => {});
+    }
+    console.log(`\n  cleanup: ${made.length} pool-charge lead(s) removed; ${eventsLeft} event row(s) stay (append-only)`);
+  }
   // Mail went to Resend's sandbox; the outbox rows are this run's and nothing else's.
   const del = await c.query(`delete from outbox where payload::text like $1`, [`%sd-quote-%${STAMP}%`]).catch(() => ({ rowCount: 0 }));
   const outboxAfter = (await c.query(`select count(*)::int as n from outbox`)).rows[0].n;
@@ -353,6 +615,7 @@ try {
   if (resolveStripe) for (const id of stripeCustomersMade.filter(Boolean)) {
     await resolveStripe.stripe.customers.del(id, { stripeAccount: resolveStripe.account }).catch(() => {});
   }
+  if (pool) await pool.end().catch(() => {});
   await c.end();
   cleanupCompile();
 }

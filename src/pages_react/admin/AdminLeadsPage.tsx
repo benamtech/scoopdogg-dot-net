@@ -7,6 +7,7 @@ import type { Lead } from '../../lib/types';
 import StatusBadge from '../../components/admin/StatusBadge';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { useAdminAreas } from '../../lib/useAdminAreas';
+import { showsPhone } from '../../shared/contact';
 
 type SortField = 'name' | 'city' | 'service_slug' | 'status' | 'created_at';
 type SortDir = 'asc' | 'desc';
@@ -157,8 +158,11 @@ export default function AdminLeadsPage() {
                     <td className="px-4 md:px-6 py-3 md:py-4">
                       <p className="font-medium text-dark text-xs md:text-sm">{lead.name}</p>
                       <p className="text-dark/40 text-xs truncate max-w-[130px] md:max-w-none">{lead.email}</p>
+                      {lead.out_of_area && (
+                        <p className="mt-0.5 text-xs font-medium text-amber-700" data-out-of-area>Longer drive</p>
+                      )}
                     </td>
-                    <td className="px-4 md:px-6 py-3 md:py-4 text-dark/70 text-xs md:text-sm hidden sm:table-cell">{lead.phone}</td>
+                    <td className="px-4 md:px-6 py-3 md:py-4 text-dark/70 text-xs md:text-sm hidden sm:table-cell">{showsPhone(lead.phone) ? lead.phone : '—'}</td>
                     <td className="px-4 md:px-6 py-3 md:py-4 text-dark/70 text-xs md:text-sm hidden sm:table-cell">{lead.city}</td>
                     <td className="px-4 md:px-6 py-3 md:py-4 text-dark/70 text-xs md:text-sm hidden md:table-cell">{serviceLabel(lead.service_slug)}</td>
                     <td className="px-4 md:px-6 py-3 md:py-4"><StatusBadge status={lead.status} /></td>

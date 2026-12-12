@@ -17,6 +17,8 @@ export interface Lead {
   notes: string;
   source_page: string;
   status: LeadStatus;
+  /** The ZIP was known but not served (or unknown): the job is allowed, and a longer drive. */
+  out_of_area?: boolean;
   created_at: string;
   updated_at: string;
 }

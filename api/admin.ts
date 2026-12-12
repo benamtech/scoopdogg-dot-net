@@ -11,7 +11,7 @@
 import { db } from '../server/lib/db.js';
 import { expireDuePauses } from '../server/lib/account.js';
 import { demoMode, demoStatus } from '../server/lib/notify.js';
-import { sendJson, readJsonBody, safeError, type ApiRequest, type ApiResponse } from '../server/lib/http.js';
+import { sendJson, readJsonBody, safeError, HttpError, type ApiRequest, type ApiResponse } from '../server/lib/http.js';
 import { startLogin, verifyLogin, getSession, endSession, rateLimit, isOverLimit, secret, type AdminSession } from '../server/lib/admin-auth.js';
 import { connectState, verifyConnectState, authorizeUrl, paymentsReturn } from '../server/lib/stripe-oauth.js';
 import { probeAccount, onboardingLink, connectWithCode, ConnectError, publishAllPrices, publishPricesWhenReady, connection, requirementsOf, disconnect, reconnect, type StripeMode } from '../server/lib/stripe.js';
@@ -36,6 +36,7 @@ import {
   QuoteError, draftQuote, saveQuote, quoteForOwner, listQuotes, sendQuote, completeQuoteJob, withdrawQuote, reviseQuote,
   refundQuoteDeposit, leadPhotos, saveContractFacts, type QuotePatch, type ContractFactsPatch,
 } from '../server/lib/quotes.js';
+import { ChargeError, createAdminLead, chargeForJob, type LeadInput, type ChargeInput } from '../server/lib/charge.js';
 
 const routePath = (req: ApiRequest) =>
   (new URL(req.url || '/', 'https://local.test').searchParams.get('path') || '')
@@ -51,7 +52,7 @@ const MSG_STATUSES = ['unread', 'read', 'replied', 'spam'];
  * ones that can: a new screen that writes a price, a service or an area purges without anybody
  * remembering to, and the cost of a needless purge is one re-render.
  */
-const NEVER_PUBLIC = /^(login\/|logout$|visits\/|lead\/|message\/|quotes$|quote-new$|quote\/|customers\/|customer\/|team|payments\/|jobs\/|daily$|nudges)/;
+const NEVER_PUBLIC = /^(login\/|logout$|visits\/|lead\/|lead-new$|message\/|quotes$|quote-new$|quote\/|charge-for-job$|customers\/|customer\/|team|payments\/|jobs\/|daily$|nudges)/;
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   const path = routePath(req);
@@ -451,7 +452,7 @@ async function route(req: ApiRequest, res: ApiResponse) {
       if (q) { params.push(`%${q}%`); where.push(`(name ilike $${params.length} or email ilike $${params.length} or phone ilike $${params.length} or city ilike $${params.length})`); }
       const { rows } = await db().query(
         `select id, name, phone, email, address, city, service_slug, yard_size, num_dogs,
-                notes, source_page, status, created_at, updated_at
+                notes, source_page, status, out_of_area, created_at, updated_at
            from leads ${where.length ? 'where ' + where.join(' and ') : ''}
           order by created_at desc limit 500`, params);
       return sendJson(res, 200, { leads: rows });
@@ -484,7 +485,10 @@ async function route(req: ApiRequest, res: ApiResponse) {
     }
 
     // ---- custom quotes (migration 042, server/lib/quotes.ts). Owners only: a quote is money.
-    if (path === 'quotes' || path === 'quote-new' || path === 'quote-facts' || path.startsWith('quote/')) {
+    // `lead-new` and `charge-for-job` live here too: they make the lead and the quote that the
+    // phone path sends, and they are the same money.
+    if (path === 'quotes' || path === 'quote-new' || path === 'quote-facts' || path === 'lead-new'
+      || path === 'charge-for-job' || path.startsWith('quote/')) {
       if (session.role !== 'admin' && session.role !== 'superadmin') return sendJson(res, 403, { error: 'Owners only.' });
       const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'scoopdogg.net');
       const proto = String(req.headers['x-forwarded-proto'] || (host.startsWith('127.') || host.startsWith('localhost') ? 'http' : 'https'));
@@ -500,6 +504,15 @@ async function route(req: ApiRequest, res: ApiResponse) {
           const body = await readJsonBody(req);
           const qt = await draftQuote(db(), String(body.lead_id ?? ''), by);
           return sendJson(res, 200, await quoteForOwner(db(), qt.id));
+        }
+        if (path === 'lead-new' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          return sendJson(res, 200, await createAdminLead(db(), body as LeadInput, by));
+        }
+        if (path === 'charge-for-job' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const r = await chargeForJob(db(), body as ChargeInput, { by, base });
+          return sendJson(res, 200, { ...r, quote: await quoteForOwner(db(), r.quote.id) });
         }
         const [, id, verb] = path.split('/');
         if (!verb && req.method === 'GET') return sendJson(res, 200, await quoteForOwner(db(), id));
@@ -519,7 +532,7 @@ async function route(req: ApiRequest, res: ApiResponse) {
         if (verb === 'refund') return sendJson(res, 200, await refundQuoteDeposit(db(), id, by));
         return sendJson(res, 404, { error: 'Not found.' });
       } catch (e) {
-        if (e instanceof QuoteError) return sendJson(res, e.status, { error: e.message, code: e.code });
+        if (e instanceof QuoteError || e instanceof ChargeError) return sendJson(res, e.status, { error: e.message, code: e.code });
         throw e;
       }
     }
@@ -860,6 +873,7 @@ async function route(req: ApiRequest, res: ApiResponse) {
 
     return sendJson(res, 404, { error: 'Not found.' });
   } catch (e) {
+    if (e instanceof HttpError) return sendJson(res, e.status, { error: e.message });
     safeError(`admin:${path}`, e);
     return sendJson(res, 500, { error: 'Something went wrong. Try again.' });
   }

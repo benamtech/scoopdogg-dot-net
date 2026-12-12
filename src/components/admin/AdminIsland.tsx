@@ -16,6 +16,7 @@ import AdminRateCardPage from '../../pages_react/admin/AdminRateCardPage';
 import AdminAddOnsPage from '../../pages_react/admin/AdminAddOnsPage';
 import AdminQuotesPage from '../../pages_react/admin/AdminQuotesPage';
 import AdminQuotePage from '../../pages_react/admin/AdminQuotePage';
+import AdminChargePage from '../../pages_react/admin/AdminChargePage';
 import AdminOffersPage from '../../pages_react/admin/AdminOffersPage';
 import AdminServicesPage from '../../pages_react/admin/AdminServicesPage';
 import AdminJobsPage from '../../pages_react/admin/AdminJobsPage';
@@ -61,6 +62,7 @@ const SCREENS = {
   addOns: AdminAddOnsPage,
   quotes: AdminQuotesPage,
   quote: AdminQuotePage,
+  charge: AdminChargePage,
   offers: AdminOffersPage,
   services: AdminServicesPage,
   jobs: AdminJobsPage,

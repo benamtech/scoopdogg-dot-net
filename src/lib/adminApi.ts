@@ -12,7 +12,7 @@ export interface Lead {
   kind?: string | null;
   id: string; name: string; phone: string; email: string; address: string; city: string;
   service_slug: string; yard_size: string | null; num_dogs: number | null; notes: string;
-  source_page: string; status: string; created_at: string; updated_at: string;
+  source_page: string; status: string; out_of_area?: boolean; created_at: string; updated_at: string;
 }
 /** A custom request's extra fields (migration 042). Null on a lead that was never a custom request. */
 export interface CustomLead extends Lead {
@@ -160,6 +160,9 @@ export const adminApi = {
   lead:        (id: string) => call<{ lead: Lead; photos?: RequestPhoto[]; quotes?: QuoteSummary[] }>(`lead/${id}`),
   updateLead:  (id: string, patch: { status?: string; notes?: string }) =>
     call<{ lead: Lead }>(`lead/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  // The owner's own lead, made on the phone. Same validation as the quote rail; an out-of-area
+  // ZIP is allowed and reported rather than refused.
+  leadNew:     (body: LeadNewBody) => call<{ lead: CustomLead; out_of_area: boolean }>('lead-new', { method: 'POST', body: JSON.stringify(body) }),
 
   messages:      () => call<{ messages: Message[] }>('messages'),
   message:       (id: string) => call<{ message: Message }>(`message/${id}`),
@@ -233,6 +236,9 @@ export const adminApi = {
   quote:       (id: string) => call<QuoteOwnerView>(`quote/${id}`),
   saveQuote:   (id: string, patch: QuotePatch) => call<QuoteOwnerView>(`quote/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   sendQuote:   (id: string) => call<{ url: string; sms_href: string | null; email: string; number: number }>(`quote/${id}/send`, { method: 'POST' }),
+  // Lead -> one-line quote -> sent link, in one request. No Checkout call of its own: the quote
+  // rail behind it charges through chargeOnce(), so the fee rides the platform.
+  chargeForJob: (body: ChargeForJobBody) => call<ChargeForJobResult>('charge-for-job', { method: 'POST', body: JSON.stringify(body) }),
   completeQuote: (id: string, method: 'card' | 'link') =>
     call<{ balance: number; paid: boolean; checkout_url?: string; sms_href?: string | null }>(`quote/${id}/complete`, { method: 'POST', body: JSON.stringify({ method }) }),
   withdrawQuote: (id: string) => call<{ state: string }>(`quote/${id}/withdraw`, { method: 'POST' }),
@@ -362,12 +368,33 @@ export interface CustomerRow {
   id: string; name: string; email: string | null; phone: string; created_at: string;
   subscription_id: string | null; state: string | null; payment_state: string | null;
   monthly_price_cents: number | null; starts_on: string | null; service_weekday: number | null;
-  source: string | null; address: string | null; area_name: string | null;
+  source: string | null; address: string | null; postal_code: string | null; area_name: string | null;
   invite_id: string | null; sent_at: string | null; accepted_at: string | null;
 }
 export interface InviteBody {
   name: string; email: string; phone: string; address: string; area_slug: string;
   price_cents: number; starts_on?: string | null; num_dogs?: number | null; notes?: string;
+}
+
+/** A lead the owner creates from the phone (server/lib/charge.ts `createAdminLead`). */
+export interface LeadNewBody {
+  name: string; phone?: string; email?: string; address: string; postal_code: string;
+  note?: string; customer_id?: string;
+}
+/** The one-time job the owner closes in the yard: a lead, a one-line quote and its link. */
+export interface ChargeForJobBody {
+  name: string; phone: string; email: string; address: string; postal_code: string;
+  description: string; amount_cents: number; title?: string;
+  /** The customer the owner picked, so the job lands on her row and her Stripe customer. */
+  customer_id?: string;
+  /** The rate-card tier the amount came from; the server checks the amount against it. */
+  tier_id?: string;
+  /** One per form submit; a retry returns the first link instead of making a second job. */
+  request_id?: string;
+}
+export interface ChargeForJobResult {
+  lead: CustomLead; quote: QuoteOwnerView; url: string; sms_href: string | null;
+  email: string; number: number; out_of_area: boolean;
 }
 export interface ModeStatus {
   account_id: string | null; display_name: string | null; ready: boolean;

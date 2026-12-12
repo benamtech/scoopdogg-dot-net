@@ -164,6 +164,8 @@ export default function QuoteApp({ phone, phoneHref }: { phone: string; phoneHre
   const open = view.stage === 'quote';
   const total = open ? numbers!.total : q.total_cents ?? numbers!.total;
   const deposit = open ? numbers!.deposit.cents : q.deposit_cents ?? 0;
+  // A job paid in full is one payment, not a deposit and a $0 balance (b8-fix2 F15).
+  const payInFull = deposit > 0 && deposit >= total;
   const contract = q.is_improvement && needsWrittenContract(true, total);
 
   return (
@@ -172,8 +174,8 @@ export default function QuoteApp({ phone, phoneHref }: { phone: string; phoneHre
         <p className="eyebrow">Quote #{q.number} from {b.name}</p>
         <h1 className="mt-2 text-h2 text-forest-900">{q.title || 'Your job'}</h1>
         {q.message && <p className="mt-3 whitespace-pre-wrap text-statement text-ink-700">{q.message}</p>}
-        {view.stage === 'booked' && <Banner>You're booked. Your {money(q.deposit_cents ?? 0)} deposit is paid{q.has_card ? ', and the balance will be charged to the same card when the work is done' : ''}.</Banner>}
-        {view.stage === 'accepted' && deposit > 0 && <Banner>Approved. Pay the {money(deposit)} deposit to book the job.</Banner>}
+        {view.stage === 'booked' && <Banner>You're booked. {payInFull ? `Your ${money(q.deposit_cents ?? 0)} is paid` : `Your ${money(q.deposit_cents ?? 0)} deposit is paid`}{q.has_card && !payInFull ? ', and the balance will be charged to the same card when the work is done' : ''}.</Banner>}
+        {view.stage === 'accepted' && deposit > 0 && <Banner>Approved. {payInFull ? `Pay ${money(deposit)} to book the job.` : `Pay the ${money(deposit)} deposit to book the job.`}</Banner>}
         {view.stage === 'accepted' && deposit === 0 && <Banner>Approved. Josue will be in touch to schedule the work.</Banner>}
         {view.stage === 'completed' && <Banner>The work is done. The balance is {money(q.balance_cents ?? 0)}.</Banner>}
         {view.stage === 'paid' && <Banner>Paid in full. Thank you for choosing {b.name}.</Banner>}
@@ -200,10 +202,12 @@ export default function QuoteApp({ phone, phoneHref }: { phone: string; phoneHre
         </ul>
         <dl className="mt-5 space-y-2 text-base" data-quote-totals>
           <div className="flex justify-between text-h3 text-forest-900"><dt>Total</dt><dd>{money(total)}</dd></div>
-          {view.stage !== 'paid' && <>
-            <div className="flex justify-between text-ink-700"><dt>{view.stage === 'booked' || view.stage === 'completed' ? 'Deposit paid' : 'Deposit to book'}</dt><dd>{money(deposit)}</dd></div>
-            <div className="flex justify-between text-ink-700"><dt>When the work is done</dt><dd>{money(total - deposit)}</dd></div>
-          </>}
+          {view.stage !== 'paid' && (payInFull
+            ? <div className="flex justify-between text-ink-700"><dt>{view.stage === 'booked' || view.stage === 'completed' ? 'Paid' : 'Pay in full'}</dt><dd>{money(deposit)}</dd></div>
+            : <>
+              <div className="flex justify-between text-ink-700"><dt>{view.stage === 'booked' || view.stage === 'completed' ? 'Deposit paid' : 'Deposit to book'}</dt><dd>{money(deposit)}</dd></div>
+              <div className="flex justify-between text-ink-700"><dt>When the work is done</dt><dd>{money(total - deposit)}</dd></div>
+            </>)}
           {open && numbers!.deposit.capped && <p className="text-sm text-ink-500">California limits the deposit on install work to {money(IMPROVEMENT_DEPOSIT_CEILING_CENTS)} or 10% of the job, whichever is less.</p>}
         </dl>
         {open && q.valid_until && <p className="mt-4 text-sm text-ink-500">This price is good until {day(q.valid_until)}.</p>}
@@ -227,7 +231,7 @@ export default function QuoteApp({ phone, phoneHref }: { phone: string; phoneHre
           <input id="q-sign" className="field" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
           {error && <p className="mt-3 rounded-md bg-danger-100 px-3 py-2 text-sm text-danger" role="alert">{error}</p>}
           <button className="btn-primary mt-5 w-full sm:w-auto" disabled={busy || name.trim().length < 2} onClick={approve} data-approve>
-            {deposit > 0 ? `Approve and pay the ${money(deposit)} deposit` : 'Approve'}
+            {deposit > 0 ? (payInFull ? `Approve and pay ${money(deposit)}` : `Approve and pay the ${money(deposit)} deposit`) : 'Approve'}
           </button>
           {deposit > 0 && <p className="mt-3 text-sm text-ink-500">Secure payment by Stripe.{total - deposit > 0 ? ' Your card is saved, and the balance is charged only when the work is done.' : ''}</p>}
           <div className="mt-6 flex flex-wrap gap-4 text-base">
@@ -258,7 +262,7 @@ export default function QuoteApp({ phone, phoneHref }: { phone: string; phoneHre
               const j = await r.json().catch(() => ({}));
               if (j.checkout_url) window.location.assign(j.checkout_url); else throw new Error(j.error || 'Please text Josue to pay the deposit.');
             } catch (e) { setError((e as Error).message); setBusy(false); }
-          }}>Pay the {money(deposit)} deposit</button>
+          }}>{payInFull ? `Pay ${money(deposit)}` : `Pay the ${money(deposit)} deposit`}</button>
         </Card>
       )}
 

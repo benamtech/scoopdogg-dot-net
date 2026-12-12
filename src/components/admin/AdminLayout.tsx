@@ -17,6 +17,7 @@ const navItems = [
   { to: '/admin/leads', label: 'Leads', icon: Users, exact: false, crew: false },
   { to: '/admin/week', label: 'The week', icon: CalendarDays, exact: false, crew: false },
   { to: '/admin/quotes', label: 'Quotes', icon: FileText, exact: false, crew: false },
+  { to: '/admin/charge', label: 'Charge for a job', icon: CreditCard, exact: false, crew: false },
   { to: '/admin/jobs', label: 'Jobs', icon: Hammer, exact: false, crew: false },
   { to: '/admin/customers', label: 'Customers', icon: UserPlus, exact: false, crew: false },
   { to: '/admin/messages', label: 'Messages', icon: MessageSquare, exact: false, crew: false },

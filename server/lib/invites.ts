@@ -31,6 +31,7 @@ import { startSubscription } from './money.js';
 import { renewalTerms } from '../../src/shared/consent.js';
 import { recordConsent } from './consent.js';
 import { formatCents, weekdayName } from '../../src/shared/pricing.js';
+import { formatPhone, phoneDigits } from '../../src/shared/contact.js';
 import { loadCatalog } from './catalog-db.js';
 
 export class InviteError extends Error {
@@ -44,10 +45,9 @@ function secret() {
 }
 const hmac = (v: string) => createHmac('sha256', secret()).update(v).digest('hex');
 const todayLA = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
-const normPhone = (p: string) => {
-  const d = String(p ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
-  return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(p ?? '').trim();
-};
+// The same rule the charge screen and the server use (src/shared/contact.ts): a ten-digit number
+// is stored `(805) 555-0142`, and anything else is left as typed.
+const normPhone = (p: string) => formatPhone(phoneDigits(p)) ?? String(p ?? '').trim();
 
 export type InviteInput = {
   name: string; email: string; phone: string;
@@ -318,7 +318,7 @@ export async function customerList() {
   const { rows } = await db().query(`
     select c.id, c.name, c.email, c.phone, c.created_at,
            s.id as subscription_id, s.state, s.payment_state, s.monthly_price_cents, s.starts_on::text as starts_on,
-           s.service_weekday, s.frequency, s.price_cents, s.source, p.address, a.name as area_name,
+           s.service_weekday, s.frequency, s.price_cents, s.source, p.address, p.postal_code, a.name as area_name,
            i.id as invite_id, i.sent_at, i.accepted_at
       from customers c
       left join lateral (select * from subscriptions x where x.customer_id = c.id order by (x.state in ('active', 'paused')) desc, x.created_at desc limit 1) s on true

@@ -63,6 +63,7 @@ const PRIVATE = {
   '/admin/setup': 'as above',
   '/admin/team': 'as above',
   '/admin/quotes': 'as above',
+  '/admin/charge': 'as above — the phone screen that makes a one-time quote',
   '/admin/quotes/example': 'as above, one quote',
   '/quote': 'a customer opens it from the capability link in their request or quote; noindex, never linked',
   '/admin/rate-card': 'as above',
