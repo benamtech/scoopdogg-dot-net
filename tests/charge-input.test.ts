@@ -89,6 +89,11 @@ test('a picked customer keeps the job only while the typed contact is still thei
   assert.equal(sameCustomerIdentity(una, { name: 'Una Picked', phone: '8055550142', email: 'UNA@example.com' }), true);
   // A stranger overtyped over the pick: the job must not stay on Una (F23).
   assert.equal(sameCustomerIdentity(una, { name: 'Someone Else', phone: '8055550142', email: 'una@example.com' }), false);
+  // F29: a legacy record (7-digit phone, no email) keeps the pick when the owner types its phone and adds an email.
+  const bea = { name: 'Bea', phone: '5550142', email: null };
+  assert.equal(sameCustomerIdentity(bea, { name: 'Bea', phone: '8055550142', email: 'bea@example.com' }), true);
+  // ... but a record WITH an email still drops the pick when a different email is typed.
+  assert.equal(sameCustomerIdentity(una, { name: 'Una Picked', phone: '8055550142', email: 'other@example.com' }), false);
   assert.equal(sameCustomerIdentity(una, { name: 'Una Picked', phone: '8055559999', email: 'una@example.com' }), false);
   assert.equal(sameCustomerIdentity(una, { name: 'Una Picked', phone: '8055550142', email: 'bob@example.com' }), false);
   // A truncated or placeholder phone is corrected by typing a real one for the same name (F20).

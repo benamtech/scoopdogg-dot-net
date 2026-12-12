@@ -79,7 +79,10 @@ export type CustomerIdentity = { name: unknown; phone: unknown; email: unknown }
  */
 export function sameCustomerIdentity(record: CustomerIdentity, typed: CustomerIdentity): boolean {
   if (String(record.name ?? '').trim().toLowerCase() !== String(typed.name ?? '').trim().toLowerCase()) return false;
-  if (String(record.email ?? '').trim().toLowerCase() !== String(typed.email ?? '').trim().toLowerCase()) return false;
+  // An email typed onto a record that has none fills it in; it does not make a different person (F29). Only a
+  // different email than the one on file does.
+  const emailOnFile = String(record.email ?? '').trim().toLowerCase();
+  if (emailOnFile && emailOnFile !== String(typed.email ?? '').trim().toLowerCase()) return false;
   const onFile = isDialable(record.phone) ? phoneDigits(record.phone) : '';
   return onFile === '' || phoneDigits(typed.phone) === onFile;
 }
