@@ -52,12 +52,36 @@ def domain(u):
     m = re.match(r"https?://([^/]+)", u or "")
     return m.group(1).lower().removeprefix("www.") if m else ""
 
+def aio_text(block):
+    """All readable text in an AI Overview block, including list and table blocks.
+
+    The old parser read only `snippet`, so a list block (a list of named businesses with
+    title/snippet) and a table block contributed nothing and the mention count under-reported.
+    """
+    parts = []
+    if isinstance(block, str):
+        return block
+    if isinstance(block, list):
+        for item in block:
+            parts.append(aio_text(item))
+    elif isinstance(block, dict):
+        for key in ("snippet", "text", "title", "markdown", "answer"):
+            value = block.get(key)
+            if isinstance(value, str):
+                parts.append(value)
+        for key in ("list", "items", "rows", "table", "cells"):
+            value = block.get(key)
+            if isinstance(value, (list, dict)):
+                parts.append(aio_text(value))
+    return "\n".join(p for p in parts if p)
+
+
 def parse(engine, j):
     """(text, sources, cards, entities) from one endpoint's JSON."""
     text, sources, cards, entities = "", [], [], []
     if engine == "aio":
         ov = (j or {}).get("ai_overview") or {}
-        text = "\n".join(b.get("snippet", "") for b in ov.get("text_blocks", []) if b.get("snippet"))
+        text = "\n".join(aio_text(b) for b in ov.get("text_blocks", []))
         for r in ov.get("references", []) or []:
             sources.append({"label": r.get("title"), "url": r.get("url"), "domain": domain(r.get("url")),
                             "position": r.get("index"), "snippet": (r.get("snippet") or "")[:300]})
