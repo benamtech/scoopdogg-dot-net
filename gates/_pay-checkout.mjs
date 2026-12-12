@@ -74,6 +74,9 @@ export async function payOnPage(page, { card = '4242424242424242', name = 'Gate 
         await page.getByTestId('card-accordion-item').click({ timeout: 5000 }).catch(() => {});
         if (await page.locator('#cardNumber').waitFor({ timeout: 5000 }).then(() => true, () => false)) break;
         await page.locator('#payment-method-accordion-item-title-card').click({ force: true, timeout: 5000 }).catch(() => {});
+        // The force-click can collapse the accordion again; wait for the form it was meant to open
+        // before the loop's next iteration clicks the item a second time (M6).
+        if (await page.locator('#cardNumber').waitFor({ timeout: 5000 }).then(() => true, () => false)) break;
       }
       await page.locator('#cardNumber').waitFor({ timeout: 30000 });
     } catch (e) {
