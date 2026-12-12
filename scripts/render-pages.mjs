@@ -20,7 +20,8 @@
  * rows add is rendered and gated without anyone listing it.
  *
  * A PAGE THAT DOES NOT ANSWER 200 STOPS THE BUILD. A gate reading a half-rendered dist/ would pass
- * on the pages that exist and never see the one that failed.
+ * on the pages that exist and never see the one that failed. One exception: a page in SWITCHABLE that a
+ * setting has switched off answers 301 and is left out of the sitemap; it is skipped, not failed.
  */
 import http from 'node:http';
 import { mkdirSync, writeFileSync, readdirSync, statSync, existsSync, rmSync, cpSync } from 'node:fs';
@@ -89,6 +90,9 @@ const endpoints = ['/llms.txt', '/sitemap-index.xml', '/sitemap-0.xml', ...quest
   '/okf/index.md', '/okf/business.md', '/okf/policies.md', '/okf/areas.md', '/okf/relations.md', '/okf/computations/price-a-booking.md', '/okf/catalog.json', '/okf/references/attest-price.mjs',
   ...serviceRoutes.map((r) => `/okf/services/${r.split('/').pop()}.md`)];
 
+// Pages a setting can switch off; only these may answer a permanent redirect instead of 200 (and only when the sitemap
+// leaves them out). Add a page here when it gets its own on/off setting.
+const SWITCHABLE = new Set(['/gift']);
 const queue = [...pages.map((p) => ['page', p]), ...endpoints.map((p) => ['file', p])];
 const results = [];
 // A few at a time: each render reads the database, and the pool is three connections.
@@ -98,7 +102,7 @@ await Promise.all(Array.from({ length: 3 }, async () => {
     const r = await get(route);
     // A page switched off on purpose (the December gift once it closes) answers a permanent redirect and the
     // sitemap drops it. That is not a failure: skip it. Every page the sitemap lists must still answer 200.
-    if ((r.status === 301 || r.status === 308) && kind === 'page' && !sitemapRoutes.includes(route)) {
+    if ((r.status === 301 || r.status === 308) && kind === 'page' && SWITCHABLE.has(route) && !sitemapRoutes.includes(route)) {
       console.log(`  SKIP  ${route} answered ${r.status} and is not in the sitemap (switched off)`); continue;
     }
     if (r.status !== 200) { failed++; console.error(`  FAIL  ${route} answered ${r.status}`); continue; }
