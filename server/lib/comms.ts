@@ -413,6 +413,10 @@ export async function eligibleForReviewRequest(after: number, q: Queryable = db(
         join subscriptions s on s.customer_id = c.id
         join visits v on v.subscription_id = s.id and v.state = 'completed' and v.completed_at is not null
         join properties p on p.id = v.property_id
+       -- NO MAILBOX, NO ASK. customers.email is nullable (a gift recipient is a shell with no
+       -- email at all), and the send below passed explicit: [null], which threw and stopped the
+       -- whole nightly sweep at that customer (F2). A deleted customer is not asked either.
+       where c.email is not null and c.email like '%@%' and c.deleted_at is null
     )
     -- A ONE-TIME CLEANUP QUALIFIES ON ITS ONE VISIT. It can never reach the weekly threshold, so
     -- until 2026-10-02 every one-time customer was never asked; their clock starts on that visit.

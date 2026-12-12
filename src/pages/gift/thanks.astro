@@ -1,0 +1,118 @@
+---
+/**
+ * Where Stripe returns a giver after paying for a gift.
+ *
+ * THE RECEIPT IS READ FROM THE ROW THE CHECKOUT ALREADY WROTE, not from the URL. server/lib/gift.ts
+ * creates the `subscriptions` row before the session (all the gift answers are on it), so this
+ * page needs one primary-key read and nothing else: no client-side call, and a thank-you that
+ * still renders if JavaScript never loads.
+ *
+ * THE URL IS THE CAPABILITY, and this page is on a public host. The personalised note renders only
+ * when the gift id and the Stripe `session_id` in the query both match the row's own
+ * `booking_answers.checkout_session`. A guessed gift id shows the generic thank-you. The recipient's
+ * address and the giver's email are never rendered here at all; the emailed receipt is the record.
+ *
+ * IT DOES NOT CONFIRM THE PAYMENT. The webhook owns that (server/lib/gift-complete.ts). This page
+ * only says what was bought and hands over the note; a row that the webhook has not touched yet
+ * still has the plan, the amount and the answers on it. If the read fails or the ids do not match,
+ * the page falls back to the honest short version rather than an error.
+ */
+import Site from '../../layouts/Site.astro';
+import Section from '../../components/site/Section.astro';
+import { business } from '../../lib/catalog';
+import { formatCents } from '../../shared/pricing';
+import { giftReceipt } from '../../../server/lib/gift';
+
+const giftId = Astro.url.searchParams.get('gift') ?? '';
+const sessionId = Astro.url.searchParams.get('session_id') ?? '';
+
+// One primary-key read, in server/lib/gift.ts: the page keeps no SQL and no database import
+// (F5), and the date arithmetic stays beside the code that wrote `starts_on`.
+const gift = await giftReceipt(giftId, sessionId);
+
+const dateLabel = (iso: string | undefined) => iso
+  ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })
+  : '';
+const weekOf = dateLabel(gift?.start_week);
+const firstVisit = dateLabel(gift?.first_visit);
+const answers = gift?.gift ?? null;
+const recipient = answers?.recipient_name ?? '';
+const giver = answers?.giver_name ?? '';
+const amount = gift ? formatCents(gift.price_cents) : '';
+---
+<Site
+  title="Your gift is booked | Scoop Dogg"
+  description="Thank you for giving a month of weekly poop scooping."
+  canonicalPath="/gift/thanks"
+  noindex
+  mobileCta={false}
+>
+  <Section tone="cream">
+    <div class="mx-auto max-w-narrow">
+      <p class="eyebrow mb-3">Thank you</p>
+      <h1 class="text-h1 text-forest-900">The gift is booked.</h1>
+      <p class="mt-4 text-lg text-ink-700">
+        {gift
+          ? `One month of weekly scooping${recipient ? ` for ${recipient}` : ''}, first visit in the week of ${weekOf}. A receipt is on its way to your inbox.`
+          : 'Your payment went through. A receipt is on its way to your inbox.'}
+      </p>
+
+      {gift && (
+        <div class="mt-8 rounded-card border border-line bg-paper p-6 shadow-sm sm:p-8">
+          <p class="eyebrow mb-4">What you paid for</p>
+          <dl class="divide-y divide-line">
+            <div class="flex justify-between gap-4 py-3 text-base">
+              <dt class="text-ink-700">Plan</dt>
+              <dd class="text-right font-semibold text-forest-900">{gift.package_name ?? answers?.package_label ?? 'Weekly scooping'}</dd>
+            </div>
+            <div class="flex justify-between gap-4 py-3 text-base">
+              <dt class="text-ink-700">Visits</dt>
+              <dd class="text-right font-semibold text-forest-900">4 weekly, first {firstVisit}</dd>
+            </div>
+            <div class="flex justify-between gap-4 py-3 text-base">
+              <dt class="text-ink-700">Paid once</dt>
+              <dd class="text-right font-semibold text-forest-900">{amount}</dd>
+            </div>
+          </dl>
+        </div>
+      )}
+
+      <div class="mt-8 rounded-card border-2 border-dashed border-forest-300 bg-paper p-6 sm:p-8" id="gift-note">
+        <p class="eyebrow mb-4">The note</p>
+        {gift ? (
+          <>
+            <p class="font-serif text-h3 text-forest-900">For {recipient || 'you'}</p>
+            <p class="mt-3 text-lg text-ink-700">
+              One month of weekly poop scooping, first visit in the week of {weekOf}. Four visits. Nothing to renew, nothing to cancel.
+            </p>
+            {answers?.message && <p class="mt-4 whitespace-pre-line text-lg text-ink-900">“{answers.message}”</p>}
+            <p class="mt-5 text-base font-semibold text-forest-900">From {giver || 'a friend'}</p>
+          </>
+        ) : (
+          <p class="text-lg text-ink-700">One month of weekly poop scooping. Four visits. Nothing to renew, nothing to cancel.</p>
+        )}
+      </div>
+
+      <div class="no-print mt-6 flex flex-wrap items-center gap-3">
+        <button type="button" data-print class="btn-forest">Print the note</button>
+        <a href="/pricing" class="link text-base">See the weekly plans</a>
+      </div>
+
+      <p class="mt-8 text-base text-ink-500">
+        Something wrong with the order? Call or text <a href={business.phoneHref} class="link">{business.phone}</a>
+        or email <a href={`mailto:${business.email}`} class="link">{business.email}</a>.
+      </p>
+    </div>
+  </Section>
+</Site>
+
+<style is:global>
+  @media print {
+    header, footer, .no-print { display: none !important; }
+    main { padding: 0 !important; }
+  }
+</style>
+
+<script>
+  document.querySelector('[data-print]')?.addEventListener('click', () => window.print());
+</script>

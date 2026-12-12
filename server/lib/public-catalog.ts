@@ -41,6 +41,10 @@ export const PUBLIC_SETTINGS = [
   'trust.insured_confirmed', 'trust.background_checked_confirmed', 'trust.guarantee_text',
   'growth.careers_enabled', 'growth.commercial_enabled',
   'analytics.measurement_id', 'business.service_region', 'business.region_sentence',
+  // The December gift (migration 070). The page's kill switch is `setting('gift.enabled')` in
+  // src/pages/gift.astro; a key that is not published here makes that read return its fallback,
+  // so the switch would compile, look wired, and never fire.
+  'gift.enabled', 'gift.ends_on', 'gift.note',
 ];
 
 export type PublicSnapshot = {

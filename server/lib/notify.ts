@@ -53,6 +53,9 @@ export type SendEmailArgs = {
     | 'quote_follow_up'
     // What the owner is told about money and plans after the booking (server/lib/comms.ts).
     | 'owner_payment' | 'owner_notice'
+    // The gift lane (server/lib/gift-complete.ts): the receipt to the giver, the sale to the
+    // owner. The recipient is not emailed in v1, so there is deliberately no recipient purpose.
+    | 'gift_receipt' | 'gift_owner'
     // The automatic production checks (scripts/after-merge.mjs, .github/workflows): a failure, to Ben.
     | 'ops_alert';
   /** Settings key holding the recipient list, or an explicit address for a sign-in code. */
@@ -119,8 +122,15 @@ async function readSettings(keys: string[]): Promise<Map<string, unknown>> {
   return new Map(rows.map((r: { key: string; value: unknown }) => [r.key, r.value]));
 }
 
-const asStringArray = (v: unknown): string[] =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.includes('@')) : [];
+/**
+ * A list of addresses, from a settings row or a caller's list. A null, a number or a string with
+ * no `@` is dropped rather than passed to the provider: `customers.email` is nullable, and a gift
+ * recipient has no mailbox at all, so `explicit: [null]` used to throw inside `sendEmail` and
+ * abort the whole review sweep (F2). Exported so the rule has a test without a database.
+ */
+export function asStringArray(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.includes('@')) : [];
+}
 
 /** The demo state, as the mail surface sees it. `demo.mode` is the same setting the
  *  client pages, the booking journey and Stripe read - one switch, four surfaces. */
@@ -231,7 +241,7 @@ export async function sendEmail(args: SendEmailArgs): Promise<SendEmailResult> {
   const demo = demoFrom(settings);
 
   const requestedTo = 'explicit' in args.recipients
-    ? args.recipients.explicit.filter((a) => a.includes('@'))
+    ? asStringArray(args.recipients.explicit)
     : asStringArray(settings.get(args.recipients.settingKey));
   const requestedCc = args.ccSettingKey ? asStringArray(settings.get(args.ccSettingKey)) : [];
   const fromRaw = settings.get(fromKey);

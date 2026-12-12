@@ -130,6 +130,7 @@ const PRIVATE_ROUTES = new Set([
   '/account',       // the signed-in customer portal
   '/invite',        // a one-time invite link Josue sends a named customer
   '/book/complete', // the return page a Stripe Checkout redirects to
+  '/gift/thanks',   // the return page after a gift is paid for; no one arrives from a search result
 ]);
 
 /** Build the site the way the build script does: pull the state, then render. */

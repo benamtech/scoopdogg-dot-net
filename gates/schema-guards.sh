@@ -123,6 +123,7 @@ if [ "$n" = "24" ]; then echo "  PASS  24 migrated leads intact"; pass=$((pass+1
 else echo "  FAIL  expected 24 leads, found $n"; fail=$((fail+1)); fi
 
 # The catalog is the CMS. If a seed count drifts, content was silently lost.
+# 42, not 45: this gate applies migrations 001-007 only, so 070's three gift rows never exist here.
 for pair in "services:11" "service_tiers:34" "service_areas:16" "reviews:18" "articles:6" "settings:42"; do
   t="${pair%%:*}"; want="${pair##*:}"; got=$(q "select count(*) from $t")
   if [ "$got" = "$want" ]; then echo "  PASS  $t = $want"; pass=$((pass+1))

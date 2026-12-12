@@ -7,9 +7,18 @@ import Site from '../layouts/Site.astro';
 import PageHero from '../components/site/PageHero.astro';
 import Section from '../components/site/Section.astro';
 import CloseCta from '../components/site/CloseCta.astro';
-import { services, packagesForService } from '../lib/catalog';
+import { services, packagesForService, setting } from '../lib/catalog';
+import { giftSaleOpen } from '../shared/gift';
 const recurring = services.filter((s) => s.kind !== 'addon' && packagesForService(s.slug).length > 0);
 const oneTime = services.filter((s) => s.kind !== 'addon' && packagesForService(s.slug).length === 0);
+// The December gift (migration 070): one function decides the page, the API and this link.
+// A missing row is closed, not open, and `gift.ends_on` is honoured; the route's 301 is still the
+// switch for a CDN-cached page, and this link stops pointing at it in the same states.
+const giftOn = giftSaleOpen({
+  enabled: setting<unknown>('gift.enabled', null),
+  endsOn: setting<unknown>('gift.ends_on', null),
+  today: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date()),
+}).open;
 ---
 <Site title="Services | Scoop Dogg" description="Every Scoop Dogg service, each with its own page, prices and online booking." canonicalPath="/services">
   <PageHero title="Services" lede="Choose a service to see its prices and book." />
@@ -25,6 +34,11 @@ const oneTime = services.filter((s) => s.kind !== 'addon' && packagesForService(
         </li>
       ))}
     </ul>
+    {giftOn && (
+      <p class="mt-8 text-base text-ink-700">
+        Giving it as a gift? <a href="/gift" class="link">A month of weekly scooping</a> can be paid once for someone else's yard.
+      </p>
+    )}
   </Section>
   <Section tone="amber" labelledby="onetime">
     <h2 id="onetime" class="text-h2 text-tone-heading">One-time services</h2>
