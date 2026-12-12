@@ -33,6 +33,22 @@ export type DepositRule = {
 };
 
 export const IMPROVEMENT_DEPOSIT_CEILING_CENTS = 100_000;   // $1,000
+
+/**
+ * What one "Charge for a job" amount may be. Stripe's own floor in USD is $0.50; a quote under it
+ * would send and then fail at the customer's Approve. The ceiling is the same $100,000 a quote
+ * line carries.
+ */
+export const MIN_CHARGE_CENTS = 50;
+export const MAX_CHARGE_CENTS = 10_000_000;
+
+/** Why an amount cannot be charged, or null when it can. The screen and the server both ask. */
+export function chargeAmountProblem(v: unknown): string | null {
+  if (typeof v !== 'number' || !Number.isInteger(v)) return 'Enter the amount to charge, in whole cents.';
+  if (v < MIN_CHARGE_CENTS) return 'The smallest amount Stripe will take is $0.50.';
+  if (v > MAX_CHARGE_CENTS) return 'The most one job can be charged here is $100,000.';
+  return null;
+}
 export const WRITTEN_CONTRACT_OVER_CENTS = 50_000;          // $500
 export const LICENCE_AT_CENTS = 100_000;                     // $1,000
 
@@ -92,9 +108,13 @@ export function acceptanceTerms(p: {
   businessName: string; number: number; totalCents: number; depositCents: number; isImprovement: boolean;
 }): string {
   const balance = p.totalCents - p.depositCents;
-  const pay = p.depositCents > 0
-    ? `I pay a ${money(p.depositCents)} deposit now and the ${money(balance)} balance when the work is done`
-    : `I pay ${money(p.totalCents)} when the work is done`;
+  // A phone job takes the whole amount as the deposit, so "a $99 deposit ... and the $0 balance"
+  // asked the customer to approve money that is not owed. Paid in full is its own sentence.
+  const pay = p.depositCents > 0 && p.depositCents >= p.totalCents
+    ? `I pay ${money(p.totalCents)} now`
+    : p.depositCents > 0
+      ? `I pay a ${money(p.depositCents)} deposit now and the ${money(balance)} balance when the work is done`
+      : `I pay ${money(p.totalCents)} when the work is done`;
   const tail = p.isImprovement
     ? ' I have read the contract terms and notices on this page, including my right to cancel.'
     : '';

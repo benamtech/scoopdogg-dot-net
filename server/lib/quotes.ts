@@ -40,6 +40,7 @@ import {
   quoteTotals, depositFor, needsLicence, needsWrittenContract, acceptanceTerms, money, type QuoteLine, type DepositMode,
 } from '../../src/shared/quote-math.js';
 import { JOB_KIND_IDS, jobKindLabel, looksLikeImprovement, contractGaps, type ContractFacts, type CglFact } from '../../src/shared/quote-contract.js';
+import { customerPhoneKey, formatPhone, phoneDigits } from '../../src/shared/contact.js';
 
 export type Queryable = { query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }> };
 
@@ -56,7 +57,7 @@ export class QuoteError extends Error {
 const isPool = (q: Queryable) => typeof (q as { totalCount?: unknown }).totalCount === 'number';
 
 /** Run `fn` in a transaction: its own when given the pool, the caller's when given a client. */
-async function inTx<T>(q: Queryable, fn: (c: Queryable) => Promise<T>): Promise<T> {
+export async function inTx<T>(q: Queryable, fn: (c: Queryable) => Promise<T>): Promise<T> {
   if (!isPool(q)) return fn(q);
   const c = await (q as unknown as { connect: () => Promise<Queryable & { release: () => void }> }).connect();
   try {
@@ -75,8 +76,10 @@ async function inTx<T>(q: Queryable, fn: (c: Queryable) => Promise<T>): Promise<
 const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const digits = (s: string) => s.replace(/\D/g, '');
 const smsHref = (phone: string, body: string) => {
-  const d = digits(phone);
-  return d.length >= 10 ? `sms:+1${d.slice(-10)}?&body=${encodeURIComponent(body)}` : null;
+  // A customer with no phone has `email:<address>` in this column; that is not a number to text.
+  if (String(phone).startsWith('email:')) return null;
+  const d = phoneDigits(phone);
+  return /^\d{10}$/.test(d) ? `sms:+1${d}?&body=${encodeURIComponent(body)}` : null;
 };
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -402,14 +405,36 @@ export async function sendQuote(q: Queryable, quoteId: string, opts: { by: strin
     if (!lines.some((l) => !l.optional)) throw new QuoteError('Add at least one line that is not optional.', 400, 'no_lines');
     if (base.total <= 0) throw new QuoteError('The quote adds up to $0.', 400, 'zero_total');
     const { rows: [lead] } = await c.query(`select * from leads where id = $1 for update`, [qt.lead_id]);
-    // The customer: an existing one by phone, the natural key in a phone-first business, or new.
-    let customerId: string;
-    const { rows: [existing] } = await c.query(`select id from customers where phone = $1 and deleted_at is null limit 1`, [lead.phone]);
-    if (existing) customerId = existing.id;
-    else {
+    // The customer, in this order (b8-fix F1/F2):
+    //   1. the one the owner picked, when the lead names it;
+    //   2. an existing customer by email — the same person, however the phone was typed;
+    //   3. an existing customer by phone, formatted or as bare digits (older rows);
+    //   4. a new one. `customers.phone` is NOT NULL with a unique index, so a contact with no
+    //      phone is keyed by the address itself, never a shared placeholder.
+    let customerId: string | null = null;
+    if (lead.customer_id) {
+      const { rows: [cu] } = await c.query(
+        `select id from customers where id = $1 and deleted_at is null`, [lead.customer_id]);
+      if (cu) customerId = cu.id;
+    }
+    const leadEmail = str(lead.email, 200).toLowerCase();
+    if (!customerId && leadEmail) {
+      const { rows: [cu] } = await c.query(
+        `select id from customers where deleted_at is null and lower(email) = $1 order by created_at limit 1`, [leadEmail]);
+      if (cu) customerId = cu.id;
+    }
+    const phoneKey = customerPhoneKey(lead.phone, lead.email);
+    if (!customerId) {
+      const keys = [...new Set([phoneKey, formatPhone(phoneDigits(lead.phone)), phoneDigits(lead.phone)]
+        .filter((k): k is string => Boolean(k)))];
+      const { rows: [cu] } = await c.query(
+        `select id from customers where deleted_at is null and phone = any($1::text[]) order by created_at limit 1`, [keys]);
+      if (cu) customerId = cu.id;
+    }
+    if (!customerId) {
       const { rows: [cu] } = await c.query(
         `insert into customers (name, phone, email, preferred_payment, notes) values ($1,$2,$3,'card','') returning id`,
-        [lead.name, lead.phone, lead.email]);
+        [lead.name, phoneKey || str(lead.phone, 40), lead.email]);
       customerId = cu.id;
     }
     const { rows: [prop] } = await c.query(
@@ -435,19 +460,35 @@ export async function sendQuote(q: Queryable, quoteId: string, opts: { by: strin
   });
   const url = `${opts.base}/quote/${result.lead.request_token}`;
   const body = `Hi ${firstName(result.lead.name)}, it's Josue from Scoop Dogg. Your quote for ${result.qt.title || 'the job'} is ready: ${url}`;
-  const mail = await sendEmail({
-    purpose: 'quote_sent',
-    recipients: { explicit: [result.lead.email] },
-    fromName: 'Josue at Scoop Dogg',
-    subject: `Your quote from Scoop Dogg — ${money(result.total)}`,
-    html: `<div style="font-family:system-ui,sans-serif;max-width:560px">
+  // A phone job has no photos to mention and takes the whole amount at once, so its email says
+  // that rather than borrowing the funnel quote's wording (b8-fix F15).
+  const phoneJob = result.lead.source_page === 'admin-phone';
+  const what = phoneJob
+    ? 'It has the job itemised.'
+    : 'It has every line itemised, the photos you sent, and anything optional you can add.';
+  const payLine = phoneJob
+    ? 'You can approve it and pay on that page, or text me with any questions.'
+    : 'You can approve it and pay the deposit on that page, or text me with any questions.';
+  // An email-less job is the main phone case; asking the mailer for an empty recipient only
+  // writes a failed outbox row and a log warning every time (b8-fix F9).
+  const mail = result.lead.email
+    ? await sendEmail({
+      purpose: 'quote_sent',
+      recipients: { explicit: [result.lead.email] },
+      fromName: 'Josue at Scoop Dogg',
+      subject: `Your quote from Scoop Dogg — ${money(result.total)}`,
+      html: `<div style="font-family:system-ui,sans-serif;max-width:560px">
       <p>Hi ${esc(firstName(result.lead.name))},</p>
-      <p>Here is my quote for ${esc(result.qt.title || 'your job')}: <strong>${money(result.total)}</strong>. It has every line itemised, the photos you sent, and anything optional you can add.</p>
+      <p>Here is my quote for ${esc(result.qt.title || 'your job')}: <strong>${money(result.total)}</strong>. ${what}</p>
       <p><a href="${url}" style="display:inline-block;background:#F4A024;color:#0F2A1F;font-weight:600;padding:12px 20px;border-radius:10px;text-decoration:none">See the quote</a></p>
-      <p>You can approve it and pay the deposit on that page, or text me with any questions.</p>
+      <p>${payLine}</p>
       <p>Josue · Scoop Dogg · (805) 869-8070</p></div>`,
-  }).catch(() => null);
-  return { url, sms_href: smsHref(result.lead.phone, body), email: mail?.state ?? 'failed', number: result.qt.number };
+    }).catch(() => null)
+    : null;
+  return {
+    url, sms_href: smsHref(result.lead.phone, body),
+    email: mail?.state ?? (result.lead.email ? 'failed' : 'none'), number: result.qt.number,
+  };
 }
 
 // ─────────────────────────────────────────────────────────────── the customer's page
@@ -709,7 +750,14 @@ export async function completeQuoteJob(q: Queryable, quoteId: string, opts: { by
   if (qt.balance_paid_at) throw new QuoteError('The balance is already paid.', 409, 'already_paid');
   if (qt.deposit_cents > 0 && !qt.deposit_paid_at) throw new QuoteError('The deposit has not been paid yet.', 409, 'deposit_unpaid');
   const balance = qt.total_cents - (qt.deposit_paid_at ? qt.deposit_cents : 0);
-  await q.query(`update quotes set completed_at = coalesce(completed_at, now()), updated_at = now() where id = $1`, [quoteId]);
+  // A job paid in full has no balance to collect, so completing it settles it. The growth board
+  // asks `balance_paid_at is null` for "money owed", and without this every finished phone job —
+  // deposit equal to the total is the default — counted as an unpaid balance forever (b8-fix F14).
+  await q.query(
+    `update quotes set completed_at = coalesce(completed_at, now()),
+                       balance_paid_at = case when $2 <= 0 then coalesce(balance_paid_at, now()) else balance_paid_at end,
+                       updated_at = now()
+      where id = $1`, [quoteId, balance]);
   // Once: a declined balance is retried, and the work was only finished one time.
   if (!qt.completed_at) await appendEvent(q as never, { subjectKind: 'quote', subjectId: qt.id, type: 'quote.completed', actorKind: 'owner', payload: { by: opts.by, balance, method: opts.method } });
   if (balance <= 0) return { balance: 0, paid: true };
