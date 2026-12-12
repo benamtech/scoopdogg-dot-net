@@ -19,9 +19,10 @@
 import type Stripe from 'stripe';
 import { db, setting } from './db.js';
 import { stripeFor, type StripeMode } from './stripe.js';
-import { feeCentsFor } from './money.js';
+import { feeCentsFor, refund } from './money.js';
 import { appendEvent } from './events.js';
 import { sendEmail, demoMode } from './notify.js';
+import { tellOwner } from './comms.js';
 import { formatCents } from '../../src/shared/pricing.js';
 import { BookingError } from './booking.js';
 import { safeError } from './http.js';
@@ -72,7 +73,7 @@ const isoDate = (d: unknown) => {
 const addDays = (d: string, days: number) =>
   new Date(Date.parse(`${d}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const niceDate = (d: string) =>
-  new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
+  new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
 const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
@@ -109,15 +110,27 @@ export async function completeGift(bookingId: string, sessionId: string, mode: S
   const packageSlug = String(gift.package_slug ?? sub.package_slug ?? '');
   const subscribeUrl = `/book?service=weekly-pooper-scooper-service&package=${encodeURIComponent(packageSlug)}&utm_source=gift-followup`;
 
+  const stripeMode: StripeMode = sub.livemode ? 'live' : 'test';
+  const stripe = stripeFor(stripeMode);
+
   // A late retry of a webhook must not bring back a row a person has since cancelled, paused or
   // refunded. Only the two states a Checkout can still complete from are eligible.
   if (sub.state !== 'draft' && sub.state !== 'deposit_pending') {
+    /**
+     * A SECOND PAID SESSION FOR ONE GIFT IS A REFUND, NOT A NO-OP (F6c). A retry that minted a
+     * replacement Checkout because Stripe hiccuped left two payable sessions; the row completes
+     * from the first, and the second charge (and AMTECH's fee on it) used to land with no record,
+     * no refund and no alert. Only a session other than the one recorded on the row is treated
+     * this way, so a webhook replay is still a no-op.
+     */
+    const recorded = String(sub.booking_answers?.checkout_session ?? '');
+    if (sessionId && recorded && recorded !== sessionId) {
+      await refundDuplicateCharge(sub, sessionId, stripeMode);
+    }
     return { booking_id: bookingId, charged: false, amount_cents: 0, fee_cents: 0, visits: 0,
              recipient, package: packageLabel, starts_on: startsOn };
   }
 
-  const stripeMode: StripeMode = sub.livemode ? 'live' : 'test';
-  const stripe = stripeFor(stripeMode);
   // `payment_intent` expanded: the fee Stripe actually took lives on the intent, and a fee read
   // from the settings rows instead could disagree with the money that moved (money.ts §fee).
   const session = await stripe.checkout.sessions.retrieve(
@@ -213,6 +226,50 @@ export async function completeGift(bookingId: string, sessionId: string, mode: S
     booking_id: bookingId, charged: won, amount_cents: paidCents, fee_cents: fee,
     visits: won ? GIFT_VISITS : 0, recipient, package: packageLabel, starts_on: startsOn,
   };
+}
+
+/**
+ * A second Checkout for a gift that already took the money: refund it, say so, never silently
+ * keep it. Called only from `completeGift`'s already-active branch, where the session id differs
+ * from the one recorded on the row (a webhook replay carries the same id and stays a no-op).
+ *
+ * Every failure is logged and none is thrown: the webhook must answer 200 for the gift that was
+ * already recorded, and a refund that could not run is named in the owner mail instead.
+ */
+async function refundDuplicateCharge(
+  sub: { id: string; account_id: string | null; livemode: boolean },
+  sessionId: string,
+  mode: StripeMode,
+) {
+  try {
+    const stripe = stripeFor(mode);
+    const session = await stripe.checkout.sessions.retrieve(
+      sessionId, { expand: ['payment_intent'] }, { stripeAccount: sub.account_id ?? undefined });
+    const intent = session.payment_intent as Stripe.PaymentIntent | null;
+    if (session.payment_status !== 'paid' || !intent?.id) return;
+    const amount = intent.amount_received ?? session.amount_total ?? 0;
+
+    let refunded = false;
+    try {
+      await refund({ mode, paymentIntentId: intent.id, idempotencyKey: `gift-duplicate-${sessionId}` });
+      refunded = true;
+    } catch (e) {
+      safeError('gift:duplicate-refund', e);
+    }
+    await appendEvent(db(), {
+      subjectKind: 'subscription', subjectId: sub.id, type: 'gift.duplicate_charge',
+      actorKind: 'system',
+      payload: { session: sessionId, payment_intent: intent.id, amount_cents: amount, refunded },
+    }).catch((e) => safeError('gift:duplicate-event', e));
+    await tellOwner(sub.id, 'owner_payment',
+      (name) => `Duplicate gift payment ${refunded ? 'refunded' : 'needs a refund'}: ${name}`,
+      `A second Checkout for the same gift was paid (${formatCents(amount)}). ${refunded
+        ? 'It was refunded in full, AMTECH’s fee included.'
+        : 'The automatic refund failed — refund it by hand in Stripe.'} The gift itself is unchanged.`)
+      .catch((e) => safeError('gift:duplicate-owner-mail', e));
+  } catch (e) {
+    safeError('gift:duplicate-check', e);
+  }
 }
 
 /**

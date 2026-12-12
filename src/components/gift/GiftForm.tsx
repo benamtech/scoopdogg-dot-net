@@ -2,10 +2,15 @@
  * The gift checkout (POST /api/gift, server/lib/gift.ts). One month of weekly scooping, paid
  * once, for somebody else's yard.
  *
- * THE MONDAYS ARE COMPUTED IN THE BROWSER, NOT ON THE SERVER. Public pages are rendered on
+ * THE WEEKS ARE COMPUTED IN THE BROWSER, NOT ON THE SERVER. Public pages are rendered on
  * demand and then held at the CDN until an admin save (server/lib/site-cache.ts), so a page can
- * be a season old. A list of Mondays baked at render time would offer dates in the past. The
+ * be a season old. A list of weeks baked at render time would offer dates in the past. The
  * server re-checks the week it is sent anyway; this list is the convenience, not the rule.
+ *
+ * THE GIVER PICKS A WEEK, NOT A WEEKDAY. The first visit is the day the recipient's area is
+ * already served (`service_areas.service_weekdays`), so the picker shows "Week of …" and the
+ * note says "first visit in the week of …". A weekday typed here would be a promise the route
+ * does not keep (F3).
  *
  * THE FORM POSTS THE CONTRACT IN api/gift.ts AND NOTHING ELSE. `package_id` is the only thing
  * that decides the price: the server reads `packages.monthly_price_cents` itself and ignores
@@ -35,14 +40,14 @@ type ZipState = 'idle' | 'checking' | 'served' | 'unserved' | 'unknown' | 'faile
 type FieldError = { field?: string; message: string } | null;
 
 /**
- * The next Mondays, at least a week out, as YYYY-MM-DD.
+ * The next weeks, at least a week out, as the Monday that opens each one (YYYY-MM-DD).
  *
- * UTC, deliberately: `giftStartMonday`/`parseGiftInput` in src/shared/gift.ts judge the week in
+ * UTC, deliberately: `giftStartWeek`/`parseGiftInput` in src/shared/gift.ts judge the week in
  * UTC and refuse anything under seven days out. A picker built on the visitor's local date can
- * offer a Monday that is only six days away at 11pm in California, which the server would then
+ * offer a week that is only six days away at 11pm in California, which the server would then
  * reject. Same clock on both sides, so the first option is always one the server accepts.
  */
-function upcomingMondays(count: number, leadDays: number): string[] {
+function upcomingWeeks(count: number, leadDays: number): string[] {
   const now = new Date();
   const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   d.setUTCDate(d.getUTCDate() + leadDays);
@@ -55,9 +60,9 @@ function upcomingMondays(count: number, leadDays: number): string[] {
   return out;
 }
 
-function longMonday(iso: string): string {
+function weekLabel(iso: string): string {
   const d = new Date(`${iso}T12:00:00Z`);
-  return d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
+  return `Week of ${d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}`;
 }
 
 function newKey(): string {
@@ -87,7 +92,7 @@ export default function GiftForm({ packages, endsOn }: GiftFormProps) {
   const idempotencyKey = useRef<string>('');
   if (!idempotencyKey.current) idempotencyKey.current = newKey();
 
-  useEffect(() => { setWeeks(upcomingMondays(8, 7)); }, []);
+  useEffect(() => { setWeeks(upcomingWeeks(8, 7)); }, []);
 
   const chosen = packages.find((p) => p.id === packageId) ?? packages[0] ?? null;
   const chosenCents = chosen?.monthly_cents ?? 0;
@@ -159,7 +164,7 @@ export default function GiftForm({ packages, endsOn }: GiftFormProps) {
     if (!town) return void fail('city', 'The city or town.');
     if (!/^\d{5}$/.test(zip)) return void fail('postal_code', 'A 5-digit ZIP code.');
     if (zipState === 'unserved' || zipState === 'unknown') return void fail('postal_code', 'We do not have a route there yet. See the areas we serve.');
-    if (!startWeek) return void fail('start_week', 'Pick the Monday the month starts.');
+    if (!startWeek) return void fail('start_week', 'Pick the week the month starts.');
 
     const source = new URLSearchParams(window.location.search).get('utm_source') ?? '';
 
@@ -315,10 +320,10 @@ export default function GiftForm({ packages, endsOn }: GiftFormProps) {
         <label className="field-label" htmlFor="gift-start_week">Start the week of</label>
         <select id="gift-start_week" className="field" value={startWeek} onChange={(e) => setStartWeek(e.target.value)}
           aria-invalid={bad('start_week')} aria-describedby={bad('start_week') ? 'gift-start_week-error' : undefined}>
-          <option value="">{weeks.length ? 'Pick a Monday' : 'Choose a Monday'}</option>
-          {weeks.map((w) => <option key={w} value={w}>{longMonday(w)}</option>)}
+          <option value="">{weeks.length ? 'Pick a week' : 'Choose a week'}</option>
+          {weeks.map((w) => <option key={w} value={w}>{weekLabel(w)}</option>)}
         </select>
-        <p className="mt-1.5 text-sm text-ink-500">Visits start that week, on the same weekday every week after. We email you the note and the start date.</p>
+        <p className="mt-1.5 text-sm text-ink-500">Visits start that week, on the day we already serve that address, and the same day every week after. We email you the note and the start date.</p>
         {err('start_week')}
       </div>
 

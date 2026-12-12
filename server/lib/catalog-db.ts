@@ -9,7 +9,10 @@ import type { Catalog } from '../../src/shared/pricing.js';
 
 export type AreaRow = { slug: string; name: string; bookable: boolean; market: string; service_weekdays: number[] };
 
-export async function loadCatalog(): Promise<Catalog & { areas: AreaRow[]; settings: Map<string, unknown> }> {
+/** The rows the server prices and schedules from: the shared catalog plus the server-only tables. */
+export type ServerCatalog = Catalog & { areas: AreaRow[]; settings: Map<string, unknown> };
+
+export async function loadCatalog(): Promise<ServerCatalog> {
   const q = async <T>(sql: string, params: unknown[] = []) => (await db().query(sql, params)).rows as T[];
   const services = await q<Catalog['services'][number]>(`select slug, name, short_name, kind, price_basis, basis_label from services where status = 'active' order by sort_order`);
   /**

@@ -5,7 +5,10 @@
 // decides what a valid gift request is, and server/lib/gift.ts re-checks the price against rows.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseGiftInput, giftLabel, giftStartMonday, GIFT_PACKAGE_SERVICE } from '../src/shared/gift.ts';
+import {
+  parseGiftInput, giftLabel, giftStartWeek, giftVisitDate, giftFirstVisit, giftSaleOpen, giftRequestMatches,
+  GIFT_PACKAGE_SERVICE,
+} from '../src/shared/gift.ts';
 
 const NOW = new Date('2026-12-11T12:00:00Z'); // a Friday
 const MONDAY = '2026-12-21'; // ten days out, the first valid Monday
@@ -170,14 +173,63 @@ test('giftLabel is the one line Stripe shows', () => {
   assert.equal(giftLabel({ short_label: '2 dogs' }), 'A month of weekly poop scooping — 2 dogs');
 });
 
-test('giftStartMonday is always a Monday at least a week out', () => {
-  assert.equal(giftStartMonday(new Date('2026-12-11T12:00:00Z')), '2026-12-21');
-  assert.equal(giftStartMonday(new Date('2026-12-14T12:00:00Z')), '2026-12-21'); // a Monday -> next
-  assert.equal(giftStartMonday(new Date('2026-12-16T12:00:00Z')), '2026-12-28');
+test('giftStartWeek is always a Monday at least a week out', () => {
+  assert.equal(giftStartWeek(new Date('2026-12-11T12:00:00Z')), '2026-12-21');
+  assert.equal(giftStartWeek(new Date('2026-12-14T12:00:00Z')), '2026-12-21'); // a Monday -> next
+  assert.equal(giftStartWeek(new Date('2026-12-16T12:00:00Z')), '2026-12-28');
 
   // The page's default must be a value the server accepts; a default that fails submit is the
   // bug this seam exists to prevent.
-  const start = giftStartMonday(NOW);
+  const start = giftStartWeek(NOW);
   const r = parseGiftInput(body({ start_week: start }), NOW);
   assert.equal(r.ok, true);
+});
+
+test('the first visit is the area route day in the chosen week, not a hard-coded Monday', () => {
+  // service_areas.service_weekdays, 12-11 pull: Ventura [2,4], Moorpark [3,5], Monday-only [1].
+  assert.equal(giftVisitDate('2026-12-21', [2, 4]), '2026-12-22'); // Ventura: Tuesday
+  assert.equal(giftVisitDate('2026-12-21', [3, 5]), '2026-12-23'); // Moorpark: Wednesday
+  assert.equal(giftVisitDate('2026-12-21', [1]), '2026-12-21');
+  // No route day set means any day (the booking engine's reading), so the week opens Monday.
+  assert.equal(giftVisitDate('2026-12-21', [], [0, 1, 2, 3, 4, 5, 6]), '2026-12-21');
+  assert.equal(giftVisitDate('2026-12-21', [], []), '2026-12-21');
+  // Sunday is inside the same Monday-to-Sunday week, at its end.
+  assert.equal(giftVisitDate('2026-12-21', [0]), '2026-12-27');
+});
+
+test('giftFirstVisit reads the row\'s service_weekday back to a date', () => {
+  assert.equal(giftFirstVisit('2026-12-21', 1), '2026-12-21');
+  assert.equal(giftFirstVisit('2026-12-21', 2), '2026-12-22');
+  assert.equal(giftFirstVisit('2026-12-21', 0), '2026-12-27');
+  assert.equal(giftFirstVisit('2026-12-21', null), '2026-12-21');
+});
+
+test('the sale is open only while the row says true and the Pacific date is on or before the end', () => {
+  const endsOn = '2027-01-05';
+  assert.equal(giftSaleOpen({ enabled: true, endsOn, today: '2026-12-11' }).open, true);
+  assert.equal(giftSaleOpen({ enabled: true, endsOn, today: '2027-01-05' }).open, true);
+  assert.equal(giftSaleOpen({ enabled: true, endsOn, today: '2027-01-06' }).open, false);
+  assert.equal(giftSaleOpen({ enabled: false, endsOn, today: '2026-12-11' }).open, false);
+  // A missing row or a string "true" is closed: the money path must not fail open (F4).
+  assert.equal(giftSaleOpen({ enabled: undefined, endsOn, today: '2026-12-11' }).open, false);
+  assert.equal(giftSaleOpen({ enabled: 'true', endsOn, today: '2026-12-11' }).open, false);
+  assert.equal(giftSaleOpen({ enabled: true, endsOn: null, today: '2026-12-11' }).open, false);
+  assert.equal(giftSaleOpen({ enabled: true, endsOn: 'soon', today: '2026-12-11' }).open, false);
+  assert.match(String(giftSaleOpen({ enabled: true, endsOn, today: '2027-01-06' }).message), /closed on 2027-01-05/);
+});
+
+test('a retry with the same key but a changed gift is not the same gift', () => {
+  const r = parsed();
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  const stored = {
+    giver_name: 'Jane Doe', giver_email: 'jane@example.com', recipient_name: 'Sam Smith',
+    recipient_address: '123 Main St', recipient_city: 'Ventura', recipient_zip: '93001',
+    message: 'Happy holidays!', start_week: MONDAY,
+  };
+  const pkg = '11111111-1111-1111-1111-111111111111';
+  assert.equal(giftRequestMatches(stored, r.value, pkg), true);
+  assert.equal(giftRequestMatches({ ...stored, recipient_name: 'Someone Else' }, r.value, pkg), false);
+  assert.equal(giftRequestMatches({ ...stored, start_week: '2026-12-28' }, r.value, pkg), false);
+  assert.equal(giftRequestMatches(stored, r.value, '22222222-2222-2222-2222-222222222222'), false);
 });

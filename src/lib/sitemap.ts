@@ -17,20 +17,29 @@
  * when nothing did; a row date does not, because it moves only when someone saves the row.
  * URLs are canonical: no trailing slash, the same form every page's <link rel="canonical"> uses.
  */
-import { services, areas } from './catalog';
+import { services, areas, setting } from './catalog';
 import { questions } from './questions';
 import { ARTICLES } from './articles';
 import { SITE_URL } from './constants';
 import { sitemapEntries, type SitemapEntry } from './lastmod';
+import { giftSaleOpen } from '../shared/gift';
 
 export const PRIVATE = ['/404', '/account', '/invite', '/book/complete', '/quote', '/gift/thanks'];
 
 function entries(): SitemapEntry[] {
+  // The gift page answers 301 once the switch is off or the date has passed. A sitemap that keeps
+  // asking Google to index a redirect is the defect M5 names; the same window function decides.
+  const giftOpen = giftSaleOpen({
+    enabled: setting<unknown>('gift.enabled', null),
+    endsOn: setting<unknown>('gift.ends_on', null),
+    today: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date()),
+  }).open;
   // Every top-level page file, so a page added to src/pages is listed without anyone remembering to.
   const files = Object.keys(import.meta.glob('../pages/**/*.astro'));
   const staticPaths = files
     .map((f) => f.replace(/^\.\.\/pages/, '').replace(/\.astro$/, '').replace(/\/index$/, '') || '/')
-    .filter((p) => !p.includes('[') && !p.startsWith('/admin') && !PRIVATE.includes(p));
+    .filter((p) => !p.includes('[') && !p.startsWith('/admin') && !PRIVATE.includes(p))
+    .filter((p) => p !== '/gift' || giftOpen);
   return sitemapEntries({
     staticPaths,
     services,

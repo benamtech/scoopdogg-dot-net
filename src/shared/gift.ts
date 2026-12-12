@@ -7,15 +7,18 @@
  * the date arithmetic only, so tests/gift.test.ts can run under `node --test` with no pool, no
  * Stripe client and no network.
  *
- * WHY THE START WEEK IS A MONDAY. The gift is a subscription-shaped row
- * (`frequency='weekly'`, `service_weekday=1`), and every weekly plan on this site is pinned to
- * one weekday. A date that is not a Monday would either be moved by the scheduler or generate
- * visits on a day the giver never chose, so it is refused here rather than silently corrected.
+ * THE GIVER PICKS A WEEK, NOT A WEEKDAY. The gift is a subscription-shaped row
+ * (`frequency='weekly'`, one `service_weekday`), but the day the crew comes is a fact about the
+ * recipient's area (`service_areas.service_weekdays`), not a choice the giver can make: Ventura
+ * runs Tuesday and Thursday, and a visit promised for Monday would be a promise no route keeps.
+ * So `start_week` is the MONDAY that opens the week, and the visits fall on the area's first
+ * service weekday in that week (`giftVisitDate`), then the same weekday for four weeks. A date
+ * that is not a Monday is refused here rather than silently moved to another week.
  *
  * THE 7-70 DAY WINDOW is the lead time Josue needs plus a generous "give it for a birthday"
- * horizon. Seven days is the first Monday that is a week out; seventy days is long enough for a
+ * horizon. Seven days is the first week that is a week out; seventy days is long enough for a
  * holiday gift and short enough that the published package price is still the price the giver
- * seen. Anything outside is a typo or a different offer, and the page can show the valid Mondays.
+ * seen. Anything outside is a typo or a different offer, and the page can show the valid weeks.
  */
 
 /** The only service a gift may buy. A gift is scooping, not turf care or a one-time cleanup. */
@@ -76,17 +79,97 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * The first Monday at least seven days from `now`, as YYYY-MM-DD.
+ * The first Monday at least seven days from `now`, as YYYY-MM-DD: the week a gift opens on.
  *
- * The page uses this as the default and as the floor for its picker. It never returns a Monday
+ * The page uses this as the default and as the floor for its picker. It never returns a week
  * that `parseGiftInput` would refuse for being too soon, which is what keeps the browser's
  * default from being a server error on submit.
  */
-export function giftStartMonday(now: Date = new Date()): string {
+export function giftStartWeek(now: Date = new Date()): string {
   const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   d.setUTCDate(d.getUTCDate() + 7);
   while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The first day in the week of `startWeek` the recipient's area is served.
+ *
+ * `areaWeekdays` is `service_areas.service_weekdays` for the ZIP's area (0 = Sunday … 6 =
+ * Saturday), and an empty list means the area has no route day set — the same "any day" reading
+ * `startDates` in src/shared/pricing.ts gives it. `serviceDays` is the business-wide fallback
+ * (`schedule.service_days`); with both empty the week opens on its Monday.
+ *
+ * This is the whole of F3: a gift promised a day the route does not run was a promise Josue could
+ * not keep. The booking engine already derives its first day this way; the gift now uses the same
+ * row and the same order.
+ */
+export function giftVisitDate(startWeek: string, areaWeekdays: number[], serviceDays: number[] = []): string {
+  const days = areaWeekdays.length ? areaWeekdays : serviceDays;
+  if (!days.length) return startWeek;
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(Date.parse(`${startWeek}T00:00:00Z`) + i * 86_400_000);
+    if (days.includes(d.getUTCDay())) return d.toISOString().slice(0, 10);
+  }
+  return startWeek;
+}
+
+/** The visit day itself, from the row's `service_weekday` and the week it starts in. */
+export function giftFirstVisit(startWeek: string, serviceWeekday: number | null | undefined): string {
+  if (serviceWeekday == null) return startWeek;
+  const week = Date.parse(`${startWeek}T00:00:00Z`);
+  const day = new Date(week);
+  for (let i = 0; i < 7; i++) {
+    if (day.getUTCDay() === serviceWeekday) return day.toISOString().slice(0, 10);
+    day.setUTCDate(day.getUTCDate() + 1);
+  }
+  return startWeek;
+}
+
+/**
+ * Is the gift on sale? The page's redirect and the API's refusal are one function, so a switch
+ * thrown in the admin cannot be honoured by the HTML and ignored by the money path (F4).
+ *
+ * STRICTLY TRUE, AND A REAL END DATE. `enabled` must be the boolean true and `endsOn` a
+ * YYYY-MM-DD date; a missing row is closed, not open. Deploying before migration 070, or after
+ * its down file, therefore sells nothing rather than failing open. `today` is the Pacific date,
+ * the business's calendar day.
+ */
+export function giftSaleOpen(opts: { enabled: unknown; endsOn: unknown; today: string }): { open: boolean; message?: string } {
+  if (opts.enabled !== true) {
+    return { open: false, message: 'The December gift is not on sale right now. You can book a regular weekly plan instead.' };
+  }
+  const endsOn = typeof opts.endsOn === 'string' ? opts.endsOn : '';
+  if (!DATE.test(endsOn)) {
+    return { open: false, message: 'The December gift is not on sale right now. You can book a regular weekly plan instead.' };
+  }
+  if (opts.today > endsOn) {
+    return { open: false, message: `The December gift closed on ${endsOn}. You can book a regular weekly plan instead.` };
+  }
+  return { open: true };
+}
+
+/**
+ * Does a stored gift row describe the request being retried? A second submit with the same
+ * idempotency key but a different plan, recipient, week or note is a different gift, and handing
+ * back the first Checkout silently charges the giver for a choice they changed (F6b).
+ */
+export function giftRequestMatches(
+  stored: Record<string, unknown> | null | undefined,
+  input: GiftInput,
+  storedPackageId: string | null | undefined,
+): boolean {
+  const g = stored ?? {};
+  const same = (a: unknown, b: string) => String(a ?? '').trim() === b.trim();
+  return String(storedPackageId ?? '') === input.package_id
+    && same(g.giver_name, input.giver_name)
+    && same(g.giver_email, input.giver_email)
+    && same(g.recipient_name, input.recipient_name)
+    && same(g.recipient_address, input.address)
+    && same(g.recipient_city, input.city)
+    && same(g.recipient_zip, input.postal_code)
+    && same(g.message, input.message)
+    && same(g.start_week, input.start_week);
 }
 
 /** The one line Stripe shows on Checkout. The short label is "2 dogs", from the package row. */
@@ -146,19 +229,19 @@ export function parseGiftInput(raw: Record<string, unknown> | null | undefined, 
 
   const startWeek = text(body.start_week);
   if (!DATE.test(startWeek)) {
-    return fail('start_week', 'Please pick the Monday the visits should start.');
+    return fail('start_week', 'Please pick the week the visits should start.');
   }
   const start = Date.parse(`${startWeek}T00:00:00Z`);
   if (Number.isNaN(start) || new Date(start).toISOString().slice(0, 10) !== startWeek) {
-    return fail('start_week', 'That date does not exist. Please pick a Monday.');
+    return fail('start_week', 'That date does not exist. Please pick a week.');
   }
   if (new Date(start).getUTCDay() !== 1) {
-    return fail('start_week', 'Gift visits start on a Monday. Please pick a Monday.');
+    return fail('start_week', 'Please pick the week the visits should start.');
   }
   const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const daysOut = Math.round((start - today.getTime()) / 86_400_000);
   if (daysOut < 7 || daysOut > 70) {
-    return fail('start_week', 'Please pick a Monday between one week and ten weeks from today.');
+    return fail('start_week', 'Please pick a week between one and ten weeks from today.');
   }
 
   const idempotencyKey = text(body.idempotency_key);

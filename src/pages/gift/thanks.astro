@@ -21,48 +21,20 @@ import Site from '../../layouts/Site.astro';
 import Section from '../../components/site/Section.astro';
 import { business } from '../../lib/catalog';
 import { formatCents } from '../../shared/pricing';
-import { db } from '../../../server/lib/db';
+import { giftReceipt } from '../../../server/lib/gift';
 
 const giftId = Astro.url.searchParams.get('gift') ?? '';
 const sessionId = Astro.url.searchParams.get('session_id') ?? '';
 
-type GiftAnswers = {
-  giver_name?: string;
-  recipient_name?: string;
-  message?: string;
-  package_label?: string;
-};
-type GiftRow = {
-  price_cents: number;
-  starts_on: string;
-  package_name: string | null;
-  checkout_session: string | null;
-  gift: GiftAnswers | null;
-};
+// One primary-key read, in server/lib/gift.ts: the page keeps no SQL and no database import
+// (F5), and the date arithmetic stays beside the code that wrote `starts_on`.
+const gift = await giftReceipt(giftId, sessionId);
 
-let gift: GiftRow | null = null;
-if (sessionId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(giftId)) {
-  try {
-    const { rows } = await db().query(
-      `select s.price_cents, to_char(s.starts_on, 'YYYY-MM-DD') as starts_on,
-              coalesce(p.name, s.booking_answers->'gift'->>'package_label') as package_name,
-              s.booking_answers->>'checkout_session' as checkout_session,
-              s.booking_answers->'gift' as gift
-         from subscriptions s left join packages p on p.id = s.package_id
-        where s.id = $1`, [giftId]);
-    const row = (rows[0] as GiftRow | undefined) ?? null;
-    // The URL is the capability: both the gift id and the Stripe session id it was created with.
-    // A gift id alone shows the generic thank-you, so a guessed id cannot read someone's note.
-    gift = row && row.checkout_session === sessionId ? row : null;
-  } catch {
-    // A receipt that cannot be read is still a thank-you. The email is the record of the payment.
-    gift = null;
-  }
-}
-
-const monday = gift?.starts_on
-  ? new Date(`${gift.starts_on}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })
+const dateLabel = (iso: string | undefined) => iso
+  ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })
   : '';
+const weekOf = dateLabel(gift?.start_week);
+const firstVisit = dateLabel(gift?.first_visit);
 const answers = gift?.gift ?? null;
 const recipient = answers?.recipient_name ?? '';
 const giver = answers?.giver_name ?? '';
@@ -81,7 +53,7 @@ const amount = gift ? formatCents(gift.price_cents) : '';
       <h1 class="text-h1 text-forest-900">The gift is booked.</h1>
       <p class="mt-4 text-lg text-ink-700">
         {gift
-          ? `One month of weekly scooping${recipient ? ` for ${recipient}` : ''}, starting the week of ${monday}. A receipt is on its way to your inbox.`
+          ? `One month of weekly scooping${recipient ? ` for ${recipient}` : ''}, first visit in the week of ${weekOf}. A receipt is on its way to your inbox.`
           : 'Your payment went through. A receipt is on its way to your inbox.'}
       </p>
 
@@ -95,7 +67,7 @@ const amount = gift ? formatCents(gift.price_cents) : '';
             </div>
             <div class="flex justify-between gap-4 py-3 text-base">
               <dt class="text-ink-700">Visits</dt>
-              <dd class="text-right font-semibold text-forest-900">4 weekly, starting {monday}</dd>
+              <dd class="text-right font-semibold text-forest-900">4 weekly, first {firstVisit}</dd>
             </div>
             <div class="flex justify-between gap-4 py-3 text-base">
               <dt class="text-ink-700">Paid once</dt>
@@ -111,7 +83,7 @@ const amount = gift ? formatCents(gift.price_cents) : '';
           <>
             <p class="font-serif text-h3 text-forest-900">For {recipient || 'you'}</p>
             <p class="mt-3 text-lg text-ink-700">
-              One month of weekly poop scooping, starting {monday}. Four visits. Nothing to renew, nothing to cancel.
+              One month of weekly poop scooping, first visit in the week of {weekOf}. Four visits. Nothing to renew, nothing to cancel.
             </p>
             {answers?.message && <p class="mt-4 whitespace-pre-line text-lg text-ink-900">“{answers.message}”</p>}
             <p class="mt-5 text-base font-semibold text-forest-900">From {giver || 'a friend'}</p>
