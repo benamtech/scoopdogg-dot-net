@@ -229,7 +229,11 @@ export async function whereTimeGoes(q: Queryable = db()) {
              filter (where first_response_at is not null and created_at > now() - interval '90 days') as median_minutes,
            count(*) filter (where first_response_at is not null and created_at > now() - interval '90 days')::int as answered,
            count(*) filter (where first_response_at is null and created_at > now() - interval '90 days' and status = 'new')::int as unanswered
-      from leads where name not like 'DEMO—%'`);
+      from leads where name not like 'DEMO—%'
+        -- A job the owner closed on the phone was answered by definition; sendQuote stamps
+        -- first_response_at a second after the lead is made, which dragged the median to zero
+        -- (b8-fix F5).
+        and coalesce(source_page, '') <> 'admin-phone'`);
   const { rows: [n] } = await q.query(`
     select count(*)::int as n from quotes qt
      where qt.state = 'sent'
@@ -240,7 +244,10 @@ export async function whereTimeGoes(q: Queryable = db()) {
            coalesce(sum(greatest(qt.total_cents - coalesce(case when qt.deposit_paid_at is not null then qt.deposit_cents end, 0)
                                  - coalesce((select sum(p.amount_cents) from payments p where p.quote_id = qt.id and p.kind = 'manual' and p.state = 'succeeded'), 0), 0)), 0)::int as cents
       from quotes qt
-     where qt.state = 'accepted' and qt.completed_at is not null and qt.balance_paid_at is null`);
+     where qt.state = 'accepted' and qt.completed_at is not null and qt.balance_paid_at is null
+       -- A job whose deposit already covers the total owes nothing; rows completed before the
+       -- settle-on-completion fix (071) still need this (b8-fix F14).
+       and qt.total_cents > coalesce(qt.deposit_cents, 0)`);
   const { rows: [days] } = await q.query(`
     select count(*) filter (where cardinality(service_weekdays) > 0)::int as with_days,
            count(*) filter (where cardinality(service_weekdays) = 0 and bookable)::int as any_day,
