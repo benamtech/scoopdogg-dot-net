@@ -28,7 +28,6 @@
  * The run is recorded in `settings.daily.last_run` so the admin can say when it last ran and what
  * it did — a job that runs silently is indistinguishable from one that does not run.
  */
-import type Stripe from 'stripe';
 import { db } from './db.js';
 import { appendEvent } from './events.js';
 import { expireDuePauses } from './account.js';
@@ -38,7 +37,8 @@ import { reconcileOutbox } from './delivery.js';
 import { sendMissedBookingNotices, expireAbandonedCheckouts } from './booking.js';
 import { stripeFor } from './stripe.js';
 import { completeGift } from './gift-complete.js';
-import { isMissingResource } from './gift.js';
+import { closeFinishedGifts as sweepClose, recoverGiftCheckouts as sweepGiftCheckouts } from './gift-sweeps.js';
+import { giftFollowUpMailHtml } from './gift-followup.js';
 import { safeError } from './http.js';
 import { purgeSite } from './site-cache.js';
 
@@ -100,29 +100,11 @@ export async function extendSchedules(q: Queryable = db()) {
 }
 
 /**
- * A GIFT ENDS WITH ITS FOURTH VISIT. `state='completed'` is the codebase's word for a finished
- * one-month job (server/lib/visits.ts uses it for a one-time job's last visit), and the revenue
- * screens count `active` rows, so a gift that stayed active after its month inflated MRR (M2).
- *
- * A gift whose visits are all completed or cancelled is done; one with a visit still scheduled is
- * still running. Idempotent: the second run matches nothing.
+ * A GIFT ENDS WITH ITS FOURTH VISIT. The rule lives in gift-sweeps.ts so a test can drive it;
+ * this is the wiring the daily run and gates/daily.mjs call.
  */
 export async function closeFinishedGifts(q: Queryable = db()) {
-  const { rows } = await q.query(
-    `update subscriptions s set state = 'completed', updated_at = now()
-      where s.state = 'active'
-        and jsonb_exists(s.booking_answers, 'gift')
-        and exists (select 1 from visits v where v.subscription_id = s.id)
-        and not exists (select 1 from visits v
-                         where v.subscription_id = s.id and v.state in ('scheduled','assigned','en_route'))
-      returning s.id`);
-  for (const r of rows) {
-    await appendEvent(q as never, {
-      subjectKind: 'subscription', subjectId: r.id, type: 'subscription.completed',
-      from: 'active', to: 'completed', actorKind: 'system', payload: { by: 'daily', gift: true },
-    });
-  }
-  return { closed: rows.length };
+  return sweepClose(q, { appendEvent: (e) => appendEvent(q as never, e) });
 }
 
 /** Quotes a customer opened FOLLOW_UP_AFTER_DAYS ago and has not approved, not yet on the list. */
@@ -262,10 +244,7 @@ export async function giftFollowUps(q: Queryable = db(), base = 'https://scoopdo
         recipients: { settingKey: 'notify.lead_recipients' },
         fromName: 'Scoop Dogg',
         subject: `${fresh.length} gift${fresh.length === 1 ? '' : 's'} finished — a plan is the next step`,
-        html: `<div style="font-family:system-ui,sans-serif;max-width:560px;font-size:16px;line-height:1.6">
-          <p>${fresh.length === 1 ? 'A gift has' : 'These gifts have'} finished ${fresh.length === 1 ? 'its' : 'their'} paid month. The recipient was never emailed, so the ask is yours (or theirs):</p>
-          <ul>${fresh.map((g) => `<li>${esc(g.recipient_name)} — ${esc(g.package_label ?? 'weekly scooping')}, started ${esc(g.starts_on)}. <a href="${base}${g.subscribe_url}">Book the same plan</a></li>`).join('')}</ul>
-          <p style="color:#5B6660;font-size:14px">This note is sent once per gift. The list stays on the daily run until it is marked done.</p></div>`,
+        html: giftFollowUpMailHtml(fresh),
       }).catch(() => null);
       emailed = !!sent && sent.state !== 'failed';
       if (emailed) {
@@ -282,57 +261,11 @@ export async function giftFollowUps(q: Queryable = db(), base = 'https://scoopdo
 }
 
 /**
- * A PAID GIFT WITH NO WEBHOOK HAS A SECOND WAY HOME (M1). The webhook and the return page both
- * call completeGift, but a lost delivery with no return visit left a draft row with no visits and
- * no mail for ever — invisible except as a `gift:<uuid>` phone in the admin's recent list.
- *
- * Mirrors `expireAbandonedCheckouts`: read the session Stripe actually holds, complete a paid
- * one, and cancel a draft that is older than three days and still unpaid. Nothing is charged
- * here; it only asks Stripe what already happened.
+ * A PAID GIFT WITH NO WEBHOOK HAS A SECOND WAY HOME (M1), and a draft Stripe still holds is not
+ * cancelled (R2-1). The sweep, its account scoping and its grace live in gift-sweeps.ts.
  */
 export async function recoverGiftCheckouts(q: Queryable = db()) {
-  const { rows } = await q.query(
-    `select s.id, s.livemode, s.booking_answers->>'checkout_session' as session, s.created_at
-       from subscriptions s
-      where s.state = 'draft' and jsonb_exists(s.booking_answers, 'gift')
-      order by s.created_at`);
-  let completed = 0, cancelled = 0;
-  for (const r of rows as { id: string; livemode: boolean; session: string | null; created_at: string | Date }[]) {
-    const mode: 'live' | 'test' = r.livemode ? 'live' : 'test';
-    let session: Stripe.Checkout.Session | null = null;
-    if (r.session) {
-      try {
-        session = await stripeFor(mode).checkout.sessions.retrieve(r.session);
-      } catch (e) {
-        // A Stripe outage is not evidence the session is gone; try again tomorrow.
-        if (!isMissingResource(e)) { safeError('daily:gift-recovery-retrieve', e); continue; }
-      }
-    }
-    if (session?.status === 'complete' && session.payment_status === 'paid') {
-      try {
-        await completeGift(r.id, String(session.id), mode);
-        completed++;
-      } catch (e) {
-        safeError('daily:gift-recovery', e);
-      }
-      continue;
-    }
-    const ageDays = (Date.now() - new Date(r.created_at).getTime()) / 86_400_000;
-    let abandoned = !session || session.status === 'expired' || ageDays > 3;
-    // A session Stripe still calls open can still take money; expire it before the row goes, or
-    // leave both alone. Stripe's own expiry is 24 hours, so this is the belt to that braces.
-    if (abandoned && session?.status === 'open') {
-      abandoned = Boolean(await stripeFor(mode).checkout.sessions.expire(String(session.id)).catch(() => null));
-    }
-    if (abandoned) {
-      await q.query(
-        `update subscriptions set state = 'cancelled', cancelled_at = now(),
-                cancel_reason = 'gift checkout abandoned', updated_at = now()
-          where id = $1 and state = 'draft'`, [r.id]);
-      cancelled++;
-    }
-  }
-  return { completed, cancelled };
+  return sweepGiftCheckouts(q, { stripeFor, completeGift, logError: safeError });
 }
 
 /**

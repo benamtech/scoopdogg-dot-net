@@ -8,12 +8,17 @@ import PageHero from '../components/site/PageHero.astro';
 import Section from '../components/site/Section.astro';
 import CloseCta from '../components/site/CloseCta.astro';
 import { services, packagesForService, setting } from '../lib/catalog';
+import { giftSaleOpen } from '../shared/gift';
 const recurring = services.filter((s) => s.kind !== 'addon' && packagesForService(s.slug).length > 0);
 const oneTime = services.filter((s) => s.kind !== 'addon' && packagesForService(s.slug).length === 0);
-// The December gift (migration 070), gated on the row. The route's 301 ends the offer; this
-// sentence only stops pointing at it while the row is off.
-const giftRaw = setting<boolean | string>('gift.enabled', true);
-const giftOn = giftRaw !== false && String(giftRaw) !== 'false';
+// The December gift (migration 070): one function decides the page, the API and this link.
+// A missing row is closed, not open, and `gift.ends_on` is honoured; the route's 301 is still the
+// switch for a CDN-cached page, and this link stops pointing at it in the same states.
+const giftOn = giftSaleOpen({
+  enabled: setting<unknown>('gift.enabled', null),
+  endsOn: setting<unknown>('gift.ends_on', null),
+  today: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date()),
+}).open;
 ---
 <Site title="Services | Scoop Dogg" description="Every Scoop Dogg service, each with its own page, prices and online booking." canonicalPath="/services">
   <PageHero title="Services" lede="Choose a service to see its prices and book." />

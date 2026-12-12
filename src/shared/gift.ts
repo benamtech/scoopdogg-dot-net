@@ -172,6 +172,18 @@ export function giftRequestMatches(
     && same(g.start_week, input.start_week);
 }
 
+/**
+ * The Checkout session that actually paid a gift. Completion records it as `paid_session`;
+ * a row completed before that field existed falls back to `checkout_session`, which
+ * `startCheckout` rewrites to the newest attempt. A second paid session is a duplicate exactly
+ * when it is neither — comparing against `checkout_session` refunded the wrong ordering (R2-6).
+ */
+export function giftPaidSession(
+  answers: { paid_session?: unknown; checkout_session?: unknown } | null | undefined,
+): string {
+  return String(answers?.paid_session ?? answers?.checkout_session ?? '');
+}
+
 /** The one line Stripe shows on Checkout. The short label is "2 dogs", from the package row. */
 export function giftLabel(pkg: { short_label: string; name?: string }): string {
   return `A month of weekly poop scooping — ${pkg.short_label || pkg.name || 'your yard'}`;

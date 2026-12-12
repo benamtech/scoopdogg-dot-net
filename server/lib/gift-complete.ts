@@ -26,6 +26,8 @@ import { tellOwner } from './comms.js';
 import { formatCents } from '../../src/shared/pricing.js';
 import { BookingError } from './booking.js';
 import { safeError } from './http.js';
+import { giftPaidSession } from '../../src/shared/gift.js';
+import { refundDuplicateCharge } from './gift-duplicate.js';
 
 /** The gift answers gift.ts writes onto the subscription (one author: src/shared/gift.ts). */
 type GiftAnswers = {
@@ -123,9 +125,14 @@ export async function completeGift(bookingId: string, sessionId: string, mode: S
      * no refund and no alert. Only a session other than the one recorded on the row is treated
      * this way, so a webhook replay is still a no-op.
      */
-    const recorded = String(sub.booking_answers?.checkout_session ?? '');
+    // `paid_session` is the one that actually completed the gift; `checkout_session` is the
+    // newest attempt and startCheckout rewrites it, so comparing against it refunded the wrong
+    // ordering (R2-6). Older rows that completed before this field existed still fall back to it.
+    const recorded = giftPaidSession(sub.booking_answers);
     if (sessionId && recorded && recorded !== sessionId) {
-      await refundDuplicateCharge(sub, sessionId, stripeMode);
+      await refundDuplicateCharge(sub, sessionId, stripeMode, {
+        stripeFor, refund, appendEvent: (e) => appendEvent(db(), e), tellOwner, formatCents, logError: safeError,
+      });
     }
     return { booking_id: bookingId, charged: false, amount_cents: 0, fee_cents: 0, visits: 0,
              recipient, package: packageLabel, starts_on: startsOn };
@@ -155,9 +162,13 @@ export async function completeGift(bookingId: string, sessionId: string, mode: S
     const { rowCount } = await client.query(
       // `activated_at` is set once and never moved, same as completeBooking: the annual-reminder
       // clock in §17602(h) must not be pushed forward by a retry.
+      // `paid_session` names the Checkout that took the money, once and for ever: it is what a
+      // second paid session is compared against (R2-6), while `checkout_session` keeps moving.
       `update subscriptions set state = 'active', payment_state = 'ok',
-              activated_at = coalesce(activated_at, now()), updated_at = now()
-        where id = $1 and state in ('draft', 'deposit_pending')`, [bookingId]);
+              activated_at = coalesce(activated_at, now()),
+              booking_answers = booking_answers || jsonb_build_object('paid_session', $2::text),
+              updated_at = now()
+        where id = $1 and state in ('draft', 'deposit_pending')`, [bookingId, sessionId]);
     if (rowCount) {
       won = true;
       // The fee Stripe took, or the platform's row-derived rate if the intent did not report one.
@@ -226,50 +237,6 @@ export async function completeGift(bookingId: string, sessionId: string, mode: S
     booking_id: bookingId, charged: won, amount_cents: paidCents, fee_cents: fee,
     visits: won ? GIFT_VISITS : 0, recipient, package: packageLabel, starts_on: startsOn,
   };
-}
-
-/**
- * A second Checkout for a gift that already took the money: refund it, say so, never silently
- * keep it. Called only from `completeGift`'s already-active branch, where the session id differs
- * from the one recorded on the row (a webhook replay carries the same id and stays a no-op).
- *
- * Every failure is logged and none is thrown: the webhook must answer 200 for the gift that was
- * already recorded, and a refund that could not run is named in the owner mail instead.
- */
-async function refundDuplicateCharge(
-  sub: { id: string; account_id: string | null; livemode: boolean },
-  sessionId: string,
-  mode: StripeMode,
-) {
-  try {
-    const stripe = stripeFor(mode);
-    const session = await stripe.checkout.sessions.retrieve(
-      sessionId, { expand: ['payment_intent'] }, { stripeAccount: sub.account_id ?? undefined });
-    const intent = session.payment_intent as Stripe.PaymentIntent | null;
-    if (session.payment_status !== 'paid' || !intent?.id) return;
-    const amount = intent.amount_received ?? session.amount_total ?? 0;
-
-    let refunded = false;
-    try {
-      await refund({ mode, paymentIntentId: intent.id, idempotencyKey: `gift-duplicate-${sessionId}` });
-      refunded = true;
-    } catch (e) {
-      safeError('gift:duplicate-refund', e);
-    }
-    await appendEvent(db(), {
-      subjectKind: 'subscription', subjectId: sub.id, type: 'gift.duplicate_charge',
-      actorKind: 'system',
-      payload: { session: sessionId, payment_intent: intent.id, amount_cents: amount, refunded },
-    }).catch((e) => safeError('gift:duplicate-event', e));
-    await tellOwner(sub.id, 'owner_payment',
-      (name) => `Duplicate gift payment ${refunded ? 'refunded' : 'needs a refund'}: ${name}`,
-      `A second Checkout for the same gift was paid (${formatCents(amount)}). ${refunded
-        ? 'It was refunded in full, AMTECH’s fee included.'
-        : 'The automatic refund failed — refund it by hand in Stripe.'} The gift itself is unchanged.`)
-      .catch((e) => safeError('gift:duplicate-owner-mail', e));
-  } catch (e) {
-    safeError('gift:duplicate-check', e);
-  }
 }
 
 /**

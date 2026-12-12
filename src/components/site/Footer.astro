@@ -10,16 +10,20 @@
  */
 import Logo from './Logo.astro';
 import { business, services, markets, growth, setting } from '../../lib/catalog';
+import { giftSaleOpen } from '../../shared/gift';
 
 const year = new Date().getFullYear();
 // B&P §7030.5: a licensed contractor's number goes on all advertising. Shown the moment it is on record.
 const licence = setting<string | null>('business.license_number', null);
 const licenceClass = setting<string | null>('business.license_class', null);
-// The December gift is a campaign with an end date (migration 070). This link follows the
-// `gift.enabled` row only. A date check here would be frozen in CDN-cached HTML for up to a
-// year, so the real kill switch is the 301 in src/pages/gift.astro; this is just the door.
-const giftRaw = setting<boolean | string>('gift.enabled', true);
-const giftOn = giftRaw !== false && String(giftRaw) !== 'false';
+// The December gift (migration 070): one function decides the page, the API and this link.
+// A missing row is closed, not open, and `gift.ends_on` is honoured; the route's 301 is still the
+// switch for a CDN-cached page, and this link stops pointing at it in the same states.
+const giftOn = giftSaleOpen({
+  enabled: setting<unknown>('gift.enabled', null),
+  endsOn: setting<unknown>('gift.ends_on', null),
+  today: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date()),
+}).open;
 const serviceLinks = services.slice(0, 7).map((s) => ({ href: `/services/${s.slug}`, label: s.short_name || s.name }));
 const company = [
   { href: '/about', label: 'About Josue' },

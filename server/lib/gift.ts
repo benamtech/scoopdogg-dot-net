@@ -32,6 +32,8 @@ import { resolveZip } from './funnel.js';
 import { resolve, type StripeMode } from './stripe.js';
 import { chargeOnce } from './money.js';
 import { stripeCustomer } from './booking.js';
+import { isMissingResource } from './stripe-errors.js';
+import { giftByKey, giftRowUnderLock, type GiftPriorRow } from './gift-key.js';
 import {
   giftLabel, giftRequestMatches, giftSaleOpen, giftVisitDate, GIFT_PACKAGE_SERVICE, type GiftInput,
 } from '../../src/shared/gift.js';
@@ -54,12 +56,6 @@ const addDays = (iso: string, days: number) =>
 
 const todayPacific = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
-
-/** A Stripe retrieve that failed because the session is gone, not because Stripe hiccuped. */
-export const isMissingResource = (e: unknown) => {
-  const err = e as { code?: string; statusCode?: number };
-  return err?.code === 'resource_missing' || err?.statusCode === 404;
-};
 
 /**
  * Create the gift, or hand back the Checkout it already created.
@@ -95,36 +91,6 @@ export async function createGift(input: GiftInput, opts: GiftOptions): Promise<G
 
 /** Anything that can run a query: the pool here, a pooled client inside the insert transaction. */
 type Query = { query: (text: string, values?: unknown[]) => Promise<{ rows: unknown[] }> };
-
-type GiftPriorRow = {
-  id: string;
-  state: string;
-  customer_id: string;
-  package_id: string | null;
-  price_tier_label: string | null;
-  monthly_price_cents: number | null;
-  stripe_customer_id: string | null;
-  created_at: string | Date;
-  booking_answers: {
-    checkout_session?: unknown;
-    checkout_attempts?: unknown;
-    gift?: Record<string, unknown>;
-  } | null;
-};
-
-/** The row a browser key already wrote, if any. Three callers: before the lock, under it, and
- *  while waiting for a parallel request's session. */
-async function giftByKey(q: Query, key: string): Promise<GiftPriorRow | undefined> {
-  const { rows } = await q.query(
-    `select id, state, customer_id, package_id, package_version, price_tier_label,
-            monthly_price_cents, stripe_customer_id, created_at, booking_answers
-       from subscriptions
-      where booking_answers->>'idempotency_key' = $1
-        and booking_answers->'gift' is not null
-        and created_at > now() - interval '23 hours'
-      order by created_at desc limit 1`, [key]);
-  return rows[0] as GiftPriorRow | undefined;
-}
 
 async function createGiftLocked(
   q: Query,
@@ -184,10 +150,10 @@ async function createGiftLocked(
   const client = await db().connect();
   try {
     await client.query('begin');
-    await client.query('select pg_advisory_xact_lock(hashtext($1)::bigint)', [`gift:${input.idempotency_key}`]);
-    // Re-read under the lock: a parallel request may have committed between our first lookup
-    // and here. Its row is the answer, and its session is what the caller gets.
-    const raced = await giftByKey(client, input.idempotency_key);
+    // Take the key's transaction lock, then re-read: a parallel request may have committed
+    // between our first lookup and here. Its row is the answer, and its session is what the
+    // caller gets (gift-key.ts).
+    const raced = await giftRowUnderLock(client, input.idempotency_key);
     if (raced) {
       await client.query('commit');
       return existingGift(q, raced, input, opts, sale, closed);

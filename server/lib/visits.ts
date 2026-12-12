@@ -323,13 +323,18 @@ export async function completeVisit(input: CompleteVisitInput, q?: Queryable): P
 
     // A one-time job ends with its visit, and a gift ends with its fourth (F1). A plan does not;
     // a quote ends when its balance is settled.
+    //
+    // A VISIT STILL TO COME IS NOT DONE (R2-3). `scheduled` was the only open state this guard
+    // knew, so a fourth visit in `assigned` or `en_route` let the row close after the third —
+    // completed while a paid visit was still open. Same three states as COMPLETABLE above.
     const { rows: finished } = await client.query(
       `update subscriptions s set state = 'completed', updated_at = now()
          from visits v
         where v.id = $1 and s.id = v.subscription_id and s.state = 'active'
           and (s.frequency = 'one_time' or jsonb_exists(s.booking_answers, 'gift'))
           and not exists (select 1 from quotes q where q.subscription_id = s.id)
-          and not exists (select 1 from visits o where o.subscription_id = s.id and o.id <> v.id and o.state = 'scheduled')
+          and not exists (select 1 from visits o where o.subscription_id = s.id and o.id <> v.id
+                            and o.state in ('scheduled','assigned','en_route'))
         returning s.id`, [input.visitId]);
     if (finished[0]) await appendEvent(client as never, { subjectKind: 'subscription', subjectId: finished[0].id, type: 'subscription.completed', from: 'active', to: 'completed', actorKind: 'system', payload: { visit: input.visitId } });
 
