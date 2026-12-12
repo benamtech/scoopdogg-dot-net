@@ -11,7 +11,7 @@
 import { db } from '../server/lib/db.js';
 import { expireDuePauses } from '../server/lib/account.js';
 import { demoMode, demoStatus } from '../server/lib/notify.js';
-import { sendJson, readJsonBody, safeError, type ApiRequest, type ApiResponse } from '../server/lib/http.js';
+import { sendJson, readJsonBody, safeError, HttpError, type ApiRequest, type ApiResponse } from '../server/lib/http.js';
 import { startLogin, verifyLogin, getSession, endSession, rateLimit, isOverLimit, secret, type AdminSession } from '../server/lib/admin-auth.js';
 import { connectState, verifyConnectState, authorizeUrl, paymentsReturn } from '../server/lib/stripe-oauth.js';
 import { probeAccount, onboardingLink, connectWithCode, ConnectError, publishAllPrices, publishPricesWhenReady, connection, requirementsOf, disconnect, reconnect, type StripeMode } from '../server/lib/stripe.js';
@@ -873,6 +873,7 @@ async function route(req: ApiRequest, res: ApiResponse) {
 
     return sendJson(res, 404, { error: 'Not found.' });
   } catch (e) {
+    if (e instanceof HttpError) return sendJson(res, e.status, { error: e.message });
     safeError(`admin:${path}`, e);
     return sendJson(res, 500, { error: 'Something went wrong. Try again.' });
   }
