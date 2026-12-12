@@ -28,7 +28,7 @@
  *     it: a run that mailed Josue is a run that changed the client's day.
  *
  * The gift customer is named `DEMO—GIFT …` so scripts/cleanup-e2e-customers.mjs removes it. The run
- * deletes its own rows at the end unless --keep is passed, because test visits on a Monday count
+ * deletes its own rows at the end unless --keep is passed, because test visits on a route day count
  * against schedule.day_capacity and a real customer would see the day as Full.
  */
 import { chromium } from 'playwright';
@@ -40,7 +40,7 @@ import { loadEnv } from './_env.mjs';
 import { payOnPage } from '../gates/_pay-checkout.mjs';
 // The date arithmetic is the page's, the server's and this harness's, from one place. Node's own
 // type stripping resolves the .ts specifier, the same way `npm test` runs tests/*.test.ts.
-import { giftStartMonday } from '../src/shared/gift.ts';
+import { giftStartWeek, giftVisitDate } from '../src/shared/gift.ts';
 
 loadEnv();
 
@@ -108,10 +108,10 @@ if (!pkg) refuse(`package ${PACKAGE_SLUG} is not active in this database; there 
 
 /** A ZIP the business actually serves, so the gift is not a made-up address. */
 const { rows: [zipRow] } = await c.query(
-  `select z.postal_code, z.city_name, z.area_slug from area_postal_codes z
+  `select z.postal_code, z.city_name, z.area_slug, a.service_weekdays from area_postal_codes z
      join service_areas a on a.slug = z.area_slug
     where a.bookable order by z.postal_code limit 1`);
-const zip = zipRow ?? { postal_code: '93003', city_name: 'Ventura', area_slug: 'ventura' };
+const zip = zipRow ?? { postal_code: '93003', city_name: 'Ventura', area_slug: 'ventura', service_weekdays: [] };
 
 // ---- read-only mode: the settings and the price, and nothing that moves ----------------------
 if (READ_ONLY) {
@@ -175,12 +175,20 @@ let sessionId = null;
 let session = null;
 
 /**
- * The start Monday comes from `src/shared/gift.ts`, not from the booking lead time. A gift's
- * window is 7–70 days (a booking's is 3), and a Monday three days out is refused by
+ * The start WEEK comes from `src/shared/gift.ts`, not from the booking lead time. A gift's
+ * window is 7–70 days (a booking's is 3), and a week three days out is refused by
  * `parseGiftInput` with HTTP 400 `{ error, field: "start_week" }` — measured 2026-12-11, when
  * this harness copied the booking rule and picked exactly that date.
+ *
+ * The VISIT DAY is the area's, not the week's: Ventura runs Tuesday and Thursday, so a gift for
+ * 93001 opens on the Tuesday of the chosen week. The harness derives it from the same row the
+ * server reads (`service_areas.service_weekdays`), with the same business-wide fallback.
  */
-const startWeek = giftStartMonday();
+const startWeek = giftStartWeek();
+const { rows: [serviceDaysRow] } = await c.query(`select value from settings where key = 'schedule.service_days'`);
+const serviceDays = Array.isArray(serviceDaysRow?.value) ? serviceDaysRow.value : [0, 1, 2, 3, 4, 5, 6];
+const firstVisit = giftVisitDate(startWeek, zip.service_weekdays ?? [], serviceDays);
+const visitWeekday = new Date(`${firstVisit}T00:00:00Z`).getUTCDay();
 
 try {
   // ---- the page, as a visitor sees it ---------------------------------------------------------
@@ -233,6 +241,28 @@ try {
   check('POST /api/gift answers 200 with a Checkout URL', apiResp.ok && typeof apiJson.url === 'string',
     apiResp.ok ? 'url present' : `HTTP ${apiResp.status}: ${apiJson.error ?? 'no body'}${apiJson.field ? ` (field ${apiJson.field})` : ''}`);
   if (!apiResp.ok || typeof apiJson.url !== 'string') throw new Error('no checkout session to pay');
+
+  // ---- the idempotency contract, before any money moves --------------------------------------
+  const post = (b) => fetch(`${BASE}/api/gift`, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...VERIFIER }, body: JSON.stringify(b),
+  });
+  // F6b: the form keeps its key after a failed submit. An edit followed by a retry must be a
+  // refusal, not the old Checkout with the new choice silently dropped.
+  const changed = await post({ ...body, recipient_name: `DEMO—GIFT changed ${stamp}` });
+  check('a changed gift with the same key is refused (409), not silently swapped',
+    changed.status === 409, `HTTP ${changed.status}`);
+
+  // F6a: two parallel POSTs with one key. Without the advisory lock both wrote a row, one answer
+  // was a 500, and every later retry with that key stayed broken for 23 hours.
+  const raceBody = { ...body, idempotency_key: `${idempotencyKey}-race`, recipient_name: `DEMO—GIFT race ${stamp}` };
+  const [raceA, raceB] = await Promise.all([post(raceBody), post(raceBody)]);
+  const [raceJa, raceJb] = [await raceA.json().catch(() => ({})), await raceB.json().catch(() => ({}))];
+  check('two parallel posts with one key both answer 200 with the same Checkout',
+    raceA.ok && raceB.ok && typeof raceJa.url === 'string' && raceJa.url === raceJb.url,
+    `HTTP ${raceA.status}/${raceB.status}`);
+  const { rows: [raceRows] } = await c.query(
+    `select count(*)::int n from subscriptions where booking_answers->>'idempotency_key' = $1`, [raceBody.idempotency_key]);
+  check('and they wrote exactly one subscription row', raceRows.n === 1, `${raceRows.n} row(s)`);
 
   // ---- pay it ----------------------------------------------------------------------------------
   // The URL is a bearer token. It is handed to the browser and never printed.
@@ -364,8 +394,9 @@ try {
   check('the frozen price equals the package row and its monthly price',
     sub.price_cents === pkg.monthly_price_cents && sub.monthly_price_cents === pkg.monthly_price_cents,
     `${sub.price_cents}/${sub.monthly_price_cents} vs ${pkg.monthly_price_cents}`);
-  check('the start day is a Monday', sub.service_weekday === 1, `weekday ${sub.service_weekday}`);
-  check('the gift starts on the chosen Monday', sub.starts_on === startWeek, `${sub.starts_on} vs ${startWeek}`);
+  check('the visit day is the area\'s service weekday', sub.service_weekday === visitWeekday,
+    `weekday ${sub.service_weekday} vs area ${visitWeekday} (${JSON.stringify(zip.service_weekdays ?? [])})`);
+  check('the first visit is in the chosen week, on that route day', sub.starts_on === firstVisit, `${sub.starts_on} vs ${firstVisit}`);
 
   const g = sub.gift ?? {};
   check('booking_answers.gift carries the giver, the recipient and the price',
@@ -396,7 +427,7 @@ try {
     d.setUTCDate(d.getUTCDate() + n);
     return d.toISOString().slice(0, 10);
   });
-  check('the visits are the start Monday and the next three Mondays',
+  check('the visits are the first route day and the next three weeks',
     JSON.stringify(visits.map((v) => v.d)) === JSON.stringify(expected), expected.join(', '));
 
   // Two mails, addressed only to the demo inbox. Scope by the booking id or the run's stamp,
