@@ -47,6 +47,7 @@ const p = (f) => path.resolve(out, f);
 const M = await import(p('src/shared/quote-math.js'));
 const K = await import(p('src/shared/quote-contract.js'));
 const Q = await import(p('server/lib/quotes.js'));
+const C = await import(p('server/lib/charge.js'));
 const { get: getPhoto } = await import(p('server/lib/photos.js'));
 const { growthBoard } = await import(p('server/lib/growth.js'));
 
@@ -341,6 +342,32 @@ try {
     const { rows: [q4] } = await c.query(`select q.state, s.state as sub from quotes q join subscriptions s on s.id = q.subscription_id where q.id = $1`, [rev.id]);
     check(ve.stage === 'expired' && q4.state === 'expired' && q4.sub === 'cancelled', 'a quote past its date reads as expired, and its job is cancelled');
   }
+
+  // ─────────────────────────────────────────────────────────── I. the phone charge
+  // The admin's "Charge for a job" chain, through the shipped functions inside this same
+  // rolled-back transaction: a lead the owner makes, one line, the whole amount as the deposit,
+  // and the customer link. No Checkout call is made here; the customer's accept makes it.
+  console.log('\nI. the owner charges a job from the phone');
+  check((await refuses(() => C.chargeForJob(c, {
+    name: `DEMO—Phone ${STAMP}`, phone: `805559${STAMP.slice(-4)}`, email: email('phone'), address: '1 Phone St', postal_code: '93030',
+    description: 'One-time cleanup', amount_cents: 0,
+  }, { by: BY, base: BASE, mode: 'test' }), 'amount')).refused, 'a zero amount is refused');
+  check((await refuses(() => C.createAdminLead(c, {
+    name: 'A', phone: '8055550100', address: '1 Phone St', postal_code: '9303',
+  }, BY), 'postal_code')).refused, 'a four-digit ZIP is refused');
+  const phoneJob = await C.chargeForJob(c, {
+    name: `DEMO—Phone ${STAMP}`, phone: `805559${STAMP.slice(-4)}`, email: email('phone'), address: '1 Phone St', postal_code: '93030',
+    description: 'One-time dog poop cleanup', amount_cents: 9_900,
+  }, { by: BY, base: BASE, mode: 'test' });
+  check(phoneJob.quote.state === 'sent' && phoneJob.quote.deposit_mode === 'fixed' && phoneJob.quote.deposit_fixed_cents === 9_900,
+    'the phone job is sent with the whole amount as a fixed deposit', `${phoneJob.quote.state}/${phoneJob.quote.deposit_fixed_cents}`);
+  const { rows: [phoneLine] } = await c.query(`select description, amount_cents, optional from quote_lines where quote_id = $1`, [phoneJob.quote.id]);
+  check(phoneLine?.amount_cents === 9_900 && phoneLine.optional === false, 'it carries one required line for the amount', `${phoneLine?.amount_cents}`);
+  check(phoneJob.out_of_area === false && phoneJob.url.includes('/quote/'), 'a served ZIP is not flagged, and the link is the quote page', phoneJob.url.split('/quote/')[0] + '/quote/<token>');
+  const outside = await C.createAdminLead(c, {
+    name: `DEMO—Outside ${STAMP}`, phone: `805557${STAMP.slice(-4)}`, address: '1 Far St', postal_code: '90210',
+  }, BY);
+  check(outside.out_of_area === true, 'an out-of-area ZIP is allowed and flagged', outside.lead.city);
 } catch (e) {
   no('the gate ran to the end', String(e?.message ?? e).split('\n')[0].slice(0, 300));
 } finally {

@@ -368,7 +368,7 @@ export interface CustomerRow {
   id: string; name: string; email: string | null; phone: string; created_at: string;
   subscription_id: string | null; state: string | null; payment_state: string | null;
   monthly_price_cents: number | null; starts_on: string | null; service_weekday: number | null;
-  source: string | null; address: string | null; area_name: string | null;
+  source: string | null; address: string | null; postal_code: string | null; area_name: string | null;
   invite_id: string | null; sent_at: string | null; accepted_at: string | null;
 }
 export interface InviteBody {

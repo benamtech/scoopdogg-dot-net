@@ -72,7 +72,10 @@ export async function createAdminLead(q: Queryable, input: LeadInput, by: string
   // `leads` has no created_by column; the quote's own events record who sent it.
   void by;
   const name = str(input.name, 200);
-  const typedPhone = digits(str(input.phone, 40));
+  const typedPhoneRaw = digits(str(input.phone, 40));
+  // A phone typed with a country code is still the same phone: strip the leading 1 so the
+  // validator and the customer lookup see ten digits.
+  const typedPhone = typedPhoneRaw.length === 11 && typedPhoneRaw.startsWith('1') ? typedPhoneRaw.slice(1) : typedPhoneRaw;
   const typedEmail = str(input.email, 200);
   const typedAddress = str(input.address, 300);
   const typedPostal = str(input.postal_code, 20);
@@ -99,7 +102,8 @@ export async function createAdminLead(q: Queryable, input: LeadInput, by: string
         where customer_id = $1 and deleted_at is null order by created_at desc limit 1`, [cu.id]);
     customerId = cu.id;
     finalName = str(cu.name, 200) || finalName;
-    phone = digits(str(cu.phone, 40));
+    const customerPhone = digits(str(cu.phone, 40));
+    phone = customerPhone.length === 11 && customerPhone.startsWith('1') ? customerPhone.slice(1) : customerPhone;
     email = str(cu.email, 200);
     if (!typedAddress && prop) address = str(prop.address, 300);
     if (!typedPostal && prop) {

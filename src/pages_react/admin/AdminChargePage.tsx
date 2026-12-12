@@ -144,7 +144,7 @@ export default function AdminChargePage() {
       phone: /\d/.test(c.phone ?? '') ? c.phone : '',
       email: c.email ?? '',
       address: c.address ?? '',
-      postal_code: '',
+      postal_code: c.postal_code ?? '',
     });
   };
 
