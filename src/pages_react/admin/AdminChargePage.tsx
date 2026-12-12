@@ -11,10 +11,9 @@
  */
 import { useEffect, useMemo, useState, type InputHTMLAttributes } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
-import {
-  adminApi, type ChargeForJobResult, type CustomerRow, type RateCard,
-} from '../../lib/adminApi';
-import { money } from '../../shared/quote-math';
+import { adminApi, type ChargeForJobResult, type CustomerRow, type RateCard } from '../../lib/adminApi';
+import { chargeAmountProblem, money } from '../../shared/quote-math';
+import { phoneDigits } from '../../shared/contact';
 
 type Step = 'who' | 'what' | 'send' | 'result';
 type Mode = 'rate' | 'custom' | 'plan';
@@ -30,6 +29,14 @@ const toCents = (s: string) => {
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : NaN;
 };
 const emailOk = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
+
+/**
+ * One per form submit, kept across a retry. `crypto.randomUUID` is absent on the insecure
+ * context a phone can be on, so the fallback is still a stable id, never a shared one.
+ */
+const newRequestId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto
+  ? crypto.randomUUID()
+  : `r-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
 
 /** Clipboard with a fallback for the non-secure context a phone can be on. */
 async function copyText(text: string): Promise<boolean> {
@@ -91,6 +98,11 @@ export default function AdminChargePage() {
   const [copied, setCopied] = useState(false);
   const [canShare, setCanShare] = useState(false);
   const [origin, setOrigin] = useState('');
+  // One per form submit. A retried Send on a weak phone signal returns the first link instead of
+  // making a second job (b8-fix F3).
+  const [requestId, setRequestId] = useState('');
+  // What the ZIP says before the link is made, not after (b8-fix F11).
+  const [zipNote, setZipNote] = useState('');
 
   useEffect(() => {
     setCanShare(typeof navigator !== 'undefined' && typeof navigator.share === 'function');
@@ -104,6 +116,26 @@ export default function AdminChargePage() {
       })
       .catch((e) => setCardError((e as Error).message));
   }, []);
+
+  // The funnel's own ZIP answer, asked on the "who" step so a typo or a long drive is known
+  // before the link goes out — and recorded on the lead (b8-fix F11).
+  useEffect(() => {
+    const zip = form.postal_code.trim();
+    if (!/^\d{5}$/.test(zip)) { setZipNote(''); return; }
+    let live = true;
+    fetch('/api/booking/zip', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ postal_code: zip }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((a: { served?: boolean; known?: boolean; city_name?: string } | null) => {
+        if (!live || !a) return;
+        setZipNote(a.served ? '' : a.known
+          ? `We do not have a route in ${a.city_name ?? 'that area'} yet. Fine — just a longer drive.`
+          : 'That ZIP is not one we know. Fine — just check it, and expect a longer drive.');
+      })
+      .catch(() => { /* the server still flags it when the link is made */ });
+    return () => { live = false; };
+  }, [form.postal_code]);
 
   const services = useMemo(() => {
     const all = (rateCard?.services ?? []).filter((s) => s.status !== 'retired');
@@ -124,15 +156,21 @@ export default function AdminChargePage() {
     ? (tier ? `${serviceName} — ${tier.label}` : '')
     : customDescription.trim();
 
+  const phone = phoneDigits(form.phone);
+  // The server requires exactly ten digits; a longer number used to pass here and fail on Send.
+  const phoneOk = phone.length === 0 || phone.length === 10;
   const whoOk = form.name.trim().length >= 2
-    && (form.phone.replace(/\D/g, '').length >= 10 || emailOk(form.email))
+    && phoneOk
+    && (phone.length === 10 || emailOk(form.email))
     && form.address.trim().length >= 3
     && /^\d{5}$/.test(form.postal_code.trim());
 
+  // The same rule the server enforces, including Stripe's $0.50 floor (b8-fix F7/F12).
+  const amountProblem = chargeAmountProblem(amountCents);
   const whatOk = mode === 'rate'
-    ? Boolean(tier) && Number.isFinite(amountCents)
+    ? Boolean(tier) && !amountProblem
     : mode === 'custom'
-      ? description.length >= 2 && description.length <= 300 && Number.isFinite(amountCents)
+      ? description.length >= 2 && description.length <= 300 && !amountProblem
       : emailOk(form.email);
 
   const pickCustomer = (id: string) => {
@@ -161,15 +199,19 @@ export default function AdminChargePage() {
     setRateAmount(t?.price_cents != null ? String(t.price_cents / 100) : '');
   };
 
-  const inviteHref = (() => {
-    const p = new URLSearchParams({ invite: '1' });
-    if (form.name.trim()) p.set('name', form.name.trim());
-    if (form.phone.trim()) p.set('phone', form.phone.trim());
-    if (form.email.trim()) p.set('email', form.email.trim());
-    if (form.address.trim()) p.set('address', form.address.trim());
-    if (planPrice.trim()) p.set('price', planPrice.trim());
-    return `/admin/customers?${p.toString()}`;
-  })();
+  // The invite form needs the customer's details; a URL does not (b8-fix F4). GA4 on every page
+  // would otherwise receive a name, phone, email and home address in `page_location`.
+  const openInvite = () => {
+    const prefill = {
+      name: form.name.trim(), phone: form.phone.trim(), email: form.email.trim(),
+      address: form.address.trim(), price: planPrice.trim(),
+    };
+    try { sessionStorage.setItem('sd-invite-prefill', JSON.stringify(prefill)); } catch { /* the form still opens blank */ }
+    window.location.href = '/admin/customers';
+  };
+
+  // Only a price the rate card set is sent as a tier; a typed amount is the owner's own (F8).
+  const tierIdForSend = mode === 'rate' && !ownAmount && tier?.price_cents != null ? tier.id : undefined;
 
   const link = result
     ? (/^https?:\/\//i.test(result.url) ? result.url : `${origin}${result.url}`)
@@ -188,6 +230,9 @@ export default function AdminChargePage() {
         postal_code: form.postal_code.trim(),
         description,
         amount_cents: amountCents,
+        ...(customerId && { customer_id: customerId }),
+        ...(tierIdForSend && { tier_id: tierIdForSend }),
+        ...(requestId && { request_id: requestId }),
       });
       setResult(r);
       setStep('result');
@@ -232,6 +277,8 @@ export default function AdminChargePage() {
     setResult(null);
     setError('');
     setCopied(false);
+    setRequestId('');
+    setZipNote('');
   };
 
   const stepLabel = step === 'who' ? 'Who' : step === 'what' ? 'What' : step === 'send' ? 'Send' : 'Done';
@@ -278,7 +325,10 @@ export default function AdminChargePage() {
             </div>
 
             {!whoOk && (
-              <p className="mt-3 text-sm text-dark/60">A name, a phone or email, the address and a 5-digit ZIP.</p>
+              <p className="mt-3 text-sm text-dark/60">A name, a 10-digit phone or an email, the address and a 5-digit ZIP.</p>
+            )}
+            {zipNote && (
+              <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-700">{zipNote}</p>
             )}
             <div className="mt-5">
               <button type="button" className={primary} disabled={!whoOk} onClick={() => setStep('what')}>Next: what is it?</button>
@@ -335,7 +385,12 @@ export default function AdminChargePage() {
                   className="disabled:bg-cream disabled:text-ink-500" />
                 <label className="flex items-center gap-3 rounded-xl border border-line px-4 py-3.5">
                   <input type="checkbox" className="h-5 w-5 accent-forest-700" checked={ownAmount}
-                    onChange={(e) => setOwnAmount(e.target.checked)} />
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      setOwnAmount(on);
+                      // Unticking means "the rate card's price", not whatever was typed (F8).
+                      if (!on) setRateAmount(tier?.price_cents != null ? String(tier.price_cents / 100) : '');
+                    }} />
                   <span className="text-base text-dark">Custom amount</span>
                 </label>
               </div>
@@ -359,7 +414,7 @@ export default function AdminChargePage() {
                   This opens the invite form with their details filled in. The plan is set up there.
                 </p>
                 {emailOk(form.email) ? (
-                  <a className={primary} href={inviteHref}>Open the invite form</a>
+                  <button type="button" className={primary} onClick={openInvite}>Open the invite form</button>
                 ) : (
                   <>
                     <button type="button" className={primary} disabled>Open the invite form</button>
@@ -371,14 +426,23 @@ export default function AdminChargePage() {
 
             {mode !== 'plan' && !whatOk && (
               <p className="mt-3 text-sm text-dark/60">
-                {mode === 'rate' ? 'Pick a tier, and a price if the tier has none.' : 'An amount and one line about the job.'}
+                {Number.isFinite(amountCents) && amountProblem
+                  ? amountProblem
+                  : mode === 'rate' ? 'Pick a tier, and a price if the tier has none.' : 'An amount and one line about the job.'}
               </p>
             )}
 
             <div className="mt-5 flex flex-col gap-2 sm:flex-row">
               <button type="button" className={secondary} onClick={() => setStep('who')}>Back</button>
               {mode !== 'plan' && (
-                <button type="button" className={primary} disabled={!whatOk} onClick={() => setStep('send')}>Next: send</button>
+                <button
+                  type="button"
+                  className={primary}
+                  disabled={!whatOk}
+                  onClick={() => { if (!requestId) setRequestId(newRequestId()); setStep('send'); }}
+                >
+                  Next: send
+                </button>
               )}
             </div>
           </div>

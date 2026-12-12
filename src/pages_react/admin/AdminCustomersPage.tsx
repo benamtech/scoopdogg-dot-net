@@ -32,18 +32,29 @@ export default function AdminCustomersPage() {
 
   const load = async () => { try { setRows((await adminApi.customers()).customers); } catch (e) { setError((e as Error).message); } };
   useEffect(() => { load(); }, []);
-  // The "Charge for a job" screen hands a weekly plan over here with the fields it already has
-  // (`?invite=1&name=…`). The price is the number typed there, so nothing is retyped on a phone.
+  // The "Charge for a job" screen hands a weekly plan over here in sessionStorage, never in the
+  // URL: GA4 runs on every page and `page_location` would carry the customer's name, phone,
+  // email and home address to Google (b8-fix F4). Old `?invite=1&name=…` links still fill the
+  // form once, and the query is stripped from the address bar on mount.
   useEffect(() => {
+    type InvitePrefill = { name?: string; phone?: string; email?: string; address?: string; price?: string };
+    let prefill: InvitePrefill | null = null;
+    try {
+      const raw = sessionStorage.getItem('sd-invite-prefill');
+      if (raw) { sessionStorage.removeItem('sd-invite-prefill'); prefill = JSON.parse(raw) as InvitePrefill; }
+    } catch { prefill = null; }
     const p = new URLSearchParams(window.location.search);
-    if (p.get('invite') !== '1') return;
+    const legacy = p.get('invite') === '1';
+    if (legacy && window.history.replaceState) window.history.replaceState(null, '', window.location.pathname);
+    if (!prefill && !legacy) return;
+    const value = (k: keyof InvitePrefill) => prefill?.[k] ?? (legacy ? p.get(k) ?? '' : '');
     setForm({
       ...BLANK,
-      name: p.get('name') ?? '',
-      email: p.get('email') ?? '',
-      phone: p.get('phone') ?? '',
-      address: p.get('address') ?? '',
-      price: p.get('price') ?? '',
+      name: value('name'),
+      email: value('email'),
+      phone: value('phone'),
+      address: value('address'),
+      price: value('price'),
     });
     setOpen(true);
   }, []);

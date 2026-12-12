@@ -385,6 +385,12 @@ export interface LeadNewBody {
 export interface ChargeForJobBody {
   name: string; phone: string; email: string; address: string; postal_code: string;
   description: string; amount_cents: number; title?: string;
+  /** The customer the owner picked, so the job lands on her row and her Stripe customer. */
+  customer_id?: string;
+  /** The rate-card tier the amount came from; the server checks the amount against it. */
+  tier_id?: string;
+  /** One per form submit; a retry returns the first link instead of making a second job. */
+  request_id?: string;
 }
 export interface ChargeForJobResult {
   lead: CustomLead; quote: QuoteOwnerView; url: string; sms_href: string | null;
