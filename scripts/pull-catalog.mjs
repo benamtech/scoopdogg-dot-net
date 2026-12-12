@@ -68,6 +68,10 @@ const PUBLIC_SETTINGS = [
   // the row was never published here, so the built site never saw it whatever the row said.
   // The other two serve hard-coded defaults in src/lib/catalog.ts until a row exists.
   'analytics.measurement_id', 'business.service_region', 'business.region_sentence',
+  // The December gift (migration 070): the switch, the end date and the page's lede. Read with
+  // `setting()` in src/pages/gift.astro and the footer; unpublished here they would all fall back
+  // to literals and the kill switch could never fire.
+  'gift.enabled', 'gift.ends_on', 'gift.note',
 ];
 
 const c = new pg.Client({ connectionString: url, ssl: { rejectUnauthorized: true } });

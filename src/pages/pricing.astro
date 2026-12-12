@@ -12,9 +12,18 @@ import PackageCards from '../components/site/PackageCards.astro';
 import GuaranteeStamp from '../components/site/GuaranteeStamp.astro';
 import Faq from '../components/site/Faq.astro';
 import CloseCta from '../components/site/CloseCta.astro';
-import { services, packagesForService, tiersFor, formatTierPrice, trust, headlineOffer, addOnsFor } from '../lib/catalog';
+import { services, packagesForService, tiersFor, formatTierPrice, trust, headlineOffer, addOnsFor, setting } from '../lib/catalog';
+import { giftSaleOpen } from '../shared/gift';
 const plans = services.filter((s) => s.kind !== 'addon' && packagesForService(s.slug).length);
 const oneTime = services.filter((s) => s.kind !== 'addon' && !packagesForService(s.slug).length);
+// The December gift (migration 070): one function decides the page, the API and this link.
+// A missing row is closed, not open, and `gift.ends_on` is honoured; the route's 301 is still the
+// switch for a CDN-cached page, and this link stops pointing at it in the same states.
+const giftOn = giftSaleOpen({
+  enabled: setting<unknown>('gift.enabled', null),
+  endsOn: setting<unknown>('gift.ends_on', null),
+  today: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date()),
+}).open;
 /** A quote-only service has no number to show, so its card says what to do instead. */
 const quoteOnly = (slug: string) => tiersFor(slug).every((t) => t.requires_quote || t.price_cents === null);
 const offer = headlineOffer?.name;
@@ -75,6 +84,11 @@ const faqs = [
       </div>
       <div class="lg:col-span-8">
         <Faq items={faqs} />
+        {giftOn && (
+          <p class="mt-8 text-base text-ink-700">
+            Giving a month as a gift? <a href="/gift" class="link">Pay once for someone else's yard</a> — four weekly visits, no renewal.
+          </p>
+        )}
         {trust.guarantee && <div class="mt-10"><GuaranteeStamp size={96} /></div>}
       </div>
     </div>

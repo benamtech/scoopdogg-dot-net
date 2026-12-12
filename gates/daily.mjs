@@ -109,12 +109,30 @@ try {
   await c.query(`insert into visits (subscription_id, property_id, scheduled_for, state, chargeable) values ($1, $2, current_date + 9, 'cancelled', false)`, [steady, home.id]);
   const ending = await plan({ ending: new Date(Date.now() + 10 * 864e5) }, 0);
   const declined = await plan({ payment: 'past_due' }, 0);
+  // A gift is four paid visits and a `weekly` row, so the top-up used to keep adding free ones
+  // for ever (F1). Its four visits sit on the same rhythm as a plan's; nothing may follow them.
+  const { rows: [gift] } = await c.query(
+    `insert into subscriptions (customer_id, property_id, service_slug, state, frequency, payment_state,
+                                service_weekday, starts_on, booking_answers, livemode)
+     values ($1, $2, 'weekly-pooper-scooper-service', 'active', 'weekly', 'ok', 2, current_date - 21,
+             '{"gift":{"start_week":"2026-12-21","follow_up_on":"2099-01-01"}}'::jsonb, false) returning id`,
+    [cu.id, home.id]);
+  for (const n of [21, 14, 7, 0]) {
+    await c.query(`insert into visits (subscription_id, property_id, scheduled_for, state, chargeable) values ($1, $2, current_date - $3::int, 'scheduled', false)`, [gift.id, home.id, n]);
+  }
   await D.extendSchedules(c);
   const s = await days(steady);
   check(s.at(-1).d >= 28 && s.every((v, i) => i === 0 || (v.d - s[i - 1].d) % 7 === 0), 'a weekly plan is kept five weeks ahead on its own day', s.map((v) => v.d).join(','));
   check(s.filter((v) => v.d === 9).length === 1 && s.find((v) => v.d === 9).state === 'cancelled', 'a visit cancelled by hand does not come back');
   check((await days(ending)).every((v) => v.d <= 10), 'NEGATIVE CONTROL: a plan that is ending gets nothing past its end');
   check((await days(declined)).length === 1, 'NEGATIVE CONTROL: a declined card gets no new visits');
+  await D.extendSchedules(c);
+  const giftDays = await days(gift.id);
+  check(giftDays.length === 4 && giftDays.every((v) => v.d <= 0), 'a gift is never extended past its four paid visits, even after a second run', giftDays.map((v) => v.d).join(','));
+  await c.query(`update visits set state = 'completed', completed_at = now() where subscription_id = $1`, [gift.id]);
+  const closed = await D.closeFinishedGifts(c);
+  const giftState = (await c.query(`select state from subscriptions where id = $1`, [gift.id])).rows[0].state;
+  check(closed.closed >= 1 && giftState === 'completed', 'a gift ends as completed after its fourth visit', giftState);
   await c.query('rollback');
 
   console.log('\nB. the route, as Vercel Cron calls it');

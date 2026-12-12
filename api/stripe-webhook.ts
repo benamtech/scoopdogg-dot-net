@@ -10,6 +10,7 @@ import type Stripe from 'stripe';
 import { db } from '../server/lib/db.js';
 import { stripeFor, probeAccount, publishPricesWhenReady, type StripeMode } from '../server/lib/stripe.js';
 import { completeBooking } from '../server/lib/booking.js';
+import { completeGift } from '../server/lib/gift-complete.js';
 import { appendEvent } from '../server/lib/events.js';
 import { sendPaymentFailed, tellOwner } from '../server/lib/comms.js';
 import { formatCents } from '../src/shared/pricing.js';
@@ -64,7 +65,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (event.type === 'checkout.session.completed') {
       const meta = obj.metadata as Record<string, string> | undefined;
       const bookingId = meta?.booking_id;
-      if (bookingId) await completeBooking(bookingId, String(obj.id), null);
+      /**
+       * A GIFT IS NOT A BOOKING. Its row is a `subscriptions` row too, so without this branch
+       * completeBooking would read it as a plan: ten weekly visits instead of four, and a
+       * welcome email to a customer row that deliberately has no address (the recipient's).
+       * gift-complete.ts owns the four visits, the money rows and the two emails.
+       */
+      if (meta?.gift === '1') {
+        if (bookingId) await completeGift(String(bookingId), String(obj.id), mode);
+      } else if (bookingId) await completeBooking(bookingId, String(obj.id), null);
       // A custom quote's deposit or balance. The page the customer returns to records it too;
       // whichever arrives second finds it done (server/lib/quotes.ts recordQuotePayment).
       if (meta?.quote_id) {
@@ -85,6 +94,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             transactionId: paymentKey,
             valueCents: Number(obj.amount_total),
             currency: String(obj.currency ?? 'usd').toUpperCase(),
+            // A gift is not a booking: its own item category keeps the two lanes separable in
+            // GA4 without a second event name (the tag's purchase reports no items at all).
+            itemCategory: meta?.gift === '1' ? 'gift' : undefined,
           });
         } catch (e) { safeError('webhook:ga4-purchase', e); }
       }

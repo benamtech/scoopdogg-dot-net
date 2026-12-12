@@ -1,0 +1,282 @@
+[
+ {
+  "id": "p01",
+  "city": "Ventura",
+  "service": "scooping",
+  "prompt": "best pooper scooper in Ventura, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p02",
+  "city": "Oxnard",
+  "service": "scooping",
+  "prompt": "best pooper scooper in Oxnard, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p03",
+  "city": "Thousand Oaks",
+  "service": "scooping",
+  "prompt": "best pooper scooper in Thousand Oaks, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p04",
+  "city": "Santa Barbara",
+  "service": "scooping",
+  "prompt": "best pooper scooper in Santa Barbara, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p05",
+  "city": "Camarillo",
+  "service": "scooping",
+  "prompt": "dog poop cleanup service near Camarillo, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p06",
+  "city": "Simi Valley",
+  "service": "scooping",
+  "prompt": "dog poop cleanup service near Simi Valley, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p07",
+  "city": "Ventura County",
+  "service": "scooping",
+  "prompt": "how much does dog poop removal cost in Ventura County?",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p08",
+  "city": "Oxnard",
+  "service": "scooping",
+  "prompt": "dog poop pickup service cost in Oxnard, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p09",
+  "city": "Ventura",
+  "service": "turf",
+  "prompt": "artificial turf odor cleaning in Ventura, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p10",
+  "city": "Thousand Oaks",
+  "service": "turf",
+  "prompt": "artificial turf deodorizing service near Thousand Oaks, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p11",
+  "city": "Ventura County",
+  "service": "hoa",
+  "prompt": "who cleans dog runs for HOAs in Ventura County?",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p12",
+  "city": "Ventura County",
+  "service": "hoa",
+  "prompt": "dog waste station service for apartment complexes in Ventura County",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p13",
+  "city": "Santa Paula",
+  "service": "scooping",
+  "prompt": "weekly dog poop removal service in Santa Paula, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p14",
+  "city": "Moorpark",
+  "service": "scooping",
+  "prompt": "dog poop removal for 3 dogs in Moorpark, CA cost",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p15",
+  "city": "Newbury Park",
+  "service": "scooping",
+  "prompt": "yard cleanup dog poop service in Newbury Park, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p16",
+  "city": "Westlake Village",
+  "service": "scooping",
+  "prompt": "pet waste removal company in Westlake Village, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p17",
+  "city": "Malibu",
+  "service": "scooping",
+  "prompt": "dog poop cleanup in Malibu, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p18",
+  "city": "Fillmore",
+  "service": "scooping",
+  "prompt": "dog waste removal service in Fillmore, CA",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p19",
+  "city": "Ventura County",
+  "service": "scooping",
+  "prompt": "best dog poop removal service in Ventura County",
+  "source": "prompts.json"
+ },
+ {
+  "id": "p20",
+  "city": "Oxnard",
+  "service": "turf",
+  "prompt": "artificial turf cleaning and deodorizing in Oxnard, CA cost",
+  "source": "prompts.json"
+ },
+ {
+  "id": "q01",
+  "city": "Thousand Oaks",
+  "service": "turf",
+  "prompt": "artificial turf deep cleaning cost in Thousand Oaks, CA",
+  "source": "prompts2.json"
+ },
+ {
+  "id": "q02",
+  "city": "Simi Valley",
+  "service": "scooping",
+  "prompt": "weekly dog poop removal in Simi Valley, CA",
+  "source": "prompts2.json"
+ },
+ {
+  "id": "q03",
+  "city": "Camarillo",
+  "service": "turf",
+  "prompt": "artificial turf odor removal in Camarillo, CA",
+  "source": "prompts2.json"
+ },
+ {
+  "id": "q04",
+  "city": "Santa Barbara",
+  "service": "scooping",
+  "prompt": "dog poop cleanup service cost in Santa Barbara, CA",
+  "source": "prompts2.json"
+ },
+ {
+  "id": "q05",
+  "city": "Agoura Hills",
+  "service": "scooping",
+  "prompt": "pooper scooper service in Agoura Hills, CA",
+  "source": "prompts2.json"
+ },
+ {
+  "id": "q06",
+  "city": "Oxnard",
+  "service": "yard",
+  "prompt": "dog waste removal and yard cleanup in Oxnard, CA",
+  "source": "prompts2.json"
+ },
+ {
+  "id": "q07",
+  "city": "Ventura County",
+  "service": "yard",
+  "prompt": "yard maintenance and dog poop cleanup in Ventura County",
+  "source": "prompts2.json"
+ },
+ {
+  "id": "q08",
+  "city": "Thousand Oaks",
+  "service": "hoa",
+  "prompt": "pet waste station service for HOAs in Thousand Oaks, CA",
+  "source": "prompts2.json"
+ },
+ {
+  "id": "q09",
+  "city": "Ventura County",
+  "service": "turf",
+  "prompt": "artificial turf cleaning and deodorizing service in Ventura County",
+  "source": "prompts2.json"
+ },
+ {
+  "id": "q10",
+  "city": "Oxnard",
+  "service": "hoa",
+  "prompt": "dog run cleaning service for apartment complexes in Oxnard, CA",
+  "source": "prompts2.json"
+ },
+ {
+  "id": "w01",
+  "city": "Calabasas",
+  "service": "scooping",
+  "prompt": "best pooper scooper in Calabasas, CA",
+  "source": "conejo-2026-12-11"
+ },
+ {
+  "id": "w02",
+  "city": "Calabasas",
+  "service": "scooping",
+  "prompt": "dog poop removal service near Calabasas, CA",
+  "source": "conejo-2026-12-11"
+ },
+ {
+  "id": "w03",
+  "city": "Thousand Oaks",
+  "service": "scooping",
+  "prompt": "dog poop removal cost in Thousand Oaks, CA",
+  "source": "conejo-2026-12-11"
+ },
+ {
+  "id": "w04",
+  "city": "Westlake Village",
+  "service": "scooping",
+  "prompt": "weekly dog poop pickup in Westlake Village, CA",
+  "source": "conejo-2026-12-11"
+ },
+ {
+  "id": "w05",
+  "city": "Agoura Hills",
+  "service": "scooping",
+  "prompt": "dog poop cleanup service near Agoura Hills, CA",
+  "source": "conejo-2026-12-11"
+ },
+ {
+  "id": "w06",
+  "city": "Newbury Park",
+  "service": "scooping",
+  "prompt": "pet waste removal service in Newbury Park, CA",
+  "source": "conejo-2026-12-11"
+ },
+ {
+  "id": "w07",
+  "city": "Simi Valley",
+  "service": "scooping",
+  "prompt": "pooper scooper cost in Simi Valley, CA",
+  "source": "conejo-2026-12-11"
+ },
+ {
+  "id": "w08",
+  "city": "Westlake Village",
+  "service": "turf",
+  "prompt": "artificial turf cleaning service in Westlake Village, CA",
+  "source": "conejo-2026-12-11"
+ },
+ {
+  "id": "w09",
+  "city": "Agoura Hills",
+  "service": "turf",
+  "prompt": "artificial turf odor removal in Agoura Hills, CA",
+  "source": "conejo-2026-12-11"
+ },
+ {
+  "id": "w10",
+  "city": "Newbury Park",
+  "service": "hoa",
+  "prompt": "dog waste removal for HOAs in Newbury Park, CA",
+  "source": "conejo-2026-12-11"
+ }
+]

@@ -53,9 +53,19 @@ export const onRequest = defineMiddleware(async (context, next) => {
   setCatalog(snapshot as any);
   setDemo(snapshot.demo);
   const res = await next();
+  /**
+   * PERSONAL TEXT IS NOT A PUBLIC PAGE. `/gift/thanks` renders the recipient's and giver's names
+   * and the giver's note; the URL is the capability, but a year-long shared-cache entry hands it
+   * to anyone who can read that cache. It is held nowhere (M3). `/book/complete` already carries
+   * the same class of data and is left as it was: this change names the gift page only.
+   */
+  const privatePath = context.url.pathname === '/gift/thanks';
   // Only a successful page is held at the CDN. A 404 for a retired slug must not outlive the
   // save that brings the slug back.
-  if (res.status === 200) for (const [k, v] of Object.entries(PAGE_CACHE_HEADERS)) res.headers.set(k, v);
-  else res.headers.set('cache-control', 'no-store');
+  if (res.status === 200 && !privatePath) for (const [k, v] of Object.entries(PAGE_CACHE_HEADERS)) res.headers.set(k, v);
+  else {
+    res.headers.set('cache-control', 'no-store');
+    if (privatePath) res.headers.set('vercel-cdn-cache-control', 'no-store');
+  }
   return withRobots(res);
 });

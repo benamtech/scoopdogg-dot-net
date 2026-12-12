@@ -1,0 +1,154 @@
+---
+/**
+ * The December gift (migration 070): one paid month of weekly scooping for somebody else's yard.
+ *
+ * WHAT THIS PAGE SELLS, EXACTLY. Four weekly visits of an existing package at its published
+ * monthly price, paid once by the giver. No discount, no subscription, nothing that renews. The
+ * gift is a `subscriptions` row for the recipient's address (server/lib/gift.ts), so the same
+ * scheduler, the same crew day and the same proof photo carry it; nothing about the operation
+ * learns a new word.
+ *
+ * THE KILL SWITCH IS IN THE ROUTE, NOT IN THE LINKS. Public HTML is held at the CDN for a year
+ * (Vercel-CDN-Cache-Control, server/lib/site-cache.ts) and only purged when an admin saves, so a
+ * date check in the footer alone would keep pointing at a dead page for as long as that copy
+ * lives. Here, the request itself answers 301 the moment `gift.enabled` is false or the Pacific
+ * date is past `gift.ends_on`. src/middleware.ts sets the year-long header only on a 200 and
+ * sends `no-store` on everything else, so the redirect is never cached and switching the row off
+ * takes effect on the next request. The footer's link is a convenience on top of that, never the
+ * switch.
+ *
+ * THE DATE IS COMPARED AS A DATE, in Pacific time. Migration 070 asks for exactly that: a
+ * customer on the last day still sees a live page, whatever UTC thinks the day is.
+ */
+import Site from '../layouts/Site.astro';
+import PageHero from '../components/site/PageHero.astro';
+import Section from '../components/site/Section.astro';
+import GiftForm from '../components/gift/GiftForm';
+import { business, setting, serviceBySlug, packagesForService } from '../lib/catalog';
+import { giftSaleOpen } from '../shared/gift';
+
+const endsOn = String(setting<string>('gift.ends_on', ''));
+const todayPacific = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
+// The same function POST /api/gift refuses with, so the page and the money path cannot disagree.
+const sale = giftSaleOpen({ enabled: setting<unknown>('gift.enabled', null), endsOn, today: todayPacific });
+if (!sale.open) return Astro.redirect('/pricing', 301);
+
+const note = setting<string>('gift.note', "A month of weekly poop scooping, paid once, for someone else's yard.");
+const scooping = serviceBySlug('weekly-pooper-scooper-service');
+const packages = packagesForService('weekly-pooper-scooper-service').map((p) => ({
+  id: p.id,
+  slug: p.slug,
+  label: p.short_label || p.name,
+  monthly_cents: p.monthly_price_cents,
+}));
+// Without a plan on the row there is nothing to sell; the gift page must not offer an empty picker.
+if (!packages.length) return Astro.redirect('/pricing', 301);
+
+const lowest = packages.reduce((m, p) => Math.min(m, p.monthly_cents), Number.POSITIVE_INFINITY);
+const siteUrl = Astro.site?.origin ?? 'https://scoopdogg.net';
+const includes = (scooping?.what_includes ?? []).slice(0, 4);
+const offer = {
+  '@context': 'https://schema.org',
+  '@type': 'Offer',
+  name: 'A month of weekly poop scooping',
+  description: 'Four weekly visits of Scoop Dogg poop scooping, paid once, for someone else’s yard.',
+  price: (lowest / 100).toFixed(2),
+  priceCurrency: 'USD',
+  availability: 'https://schema.org/InStock',
+  url: `${siteUrl}/gift`,
+};
+---
+<Site
+  title="Gift a Month of Weekly Poop Scooping | Scoop Dogg"
+  description="Give a month of weekly dog poop scooping: four visits, paid once, for someone else's yard. Pick the plan and the week, pay, and we email you a note to hand over."
+  canonicalPath="/gift"
+  jsonLd={offer}
+  mobileCtaHref="#gift-form"
+  mobileCtaLabel="Give a month"
+>
+  <PageHero eyebrow="A gift" title="Give a month of poop-free yard" lede={note}>
+    <p class="mt-4 max-w-prose text-lg text-tone-fg">
+      You pay for one month of weekly scooping — four visits — and we email you a note to print or forward.
+      The person you give it to does not have to book anything. We start in the week you pick, on the day we are already on their street, and come the same day every week after.
+    </p>
+  </PageHero>
+
+  <Section tone="white" labelledby="gift-heading" id="gift-form">
+    <div class="grid gap-10 lg:grid-cols-12 lg:gap-12">
+      <div class="lg:col-span-7">
+        <p class="eyebrow mb-3">One payment</p>
+        <h2 id="gift-heading" class="text-h2 text-forest-900">Pick the plan and the week</h2>
+        <p class="mt-3 max-w-prose text-lg text-ink-700">
+          Same plans and prices as a regular month of scooping, paid once. No discount, and nothing to cancel later.
+        </p>
+        <div class="mt-8">
+          <GiftForm client:load packages={packages} endsOn={endsOn} />
+        </div>
+      </div>
+
+      <aside class="lg:col-span-5">
+        <div class="tone-sand rounded-card bg-tone-bg p-6 sm:p-8">
+          <p class="eyebrow mb-4">How it works</p>
+          <ol class="space-y-5">
+            {[
+              ['Pick a plan and a week', 'Choose how many dogs and the week the month starts. The first visit is in the week you pick, on the day we already serve that address.'],
+              ['Pay once', 'The whole month is one payment. No card is kept on file.'],
+              ['Hand over the note', 'We email you a short note with the plan and the start date. Print it, or forward it.'],
+            ].map(([title, body], i) => (
+              <li class="flex gap-4">
+                <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-forest-900 text-sm font-semibold text-white">{i + 1}</span>
+                <div>
+                  <p class="font-semibold text-forest-900">{title}</p>
+                  <p class="mt-1 text-base text-ink-700">{body}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+
+        {includes.length > 0 && (
+          <div class="mt-6 rounded-card border border-line bg-paper p-6 sm:p-8">
+            <p class="eyebrow mb-4">Every visit</p>
+            <ul class="space-y-2.5">
+              {includes.map((w) => (
+                <li class="flex gap-2.5 text-base text-ink-700">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="mt-1 shrink-0 text-forest-500" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+                  <span>{w}</span>
+                </li>
+              ))}
+            </ul>
+            <a href="/services/weekly-pooper-scooper-service" class="link mt-5 inline-block text-base">What a visit includes</a>
+          </div>
+        )}
+
+        <p class="mt-6 text-base text-ink-500">
+          Rather sort it out on the phone? Call or text <a href={business.phoneHref} class="link">{business.phone}</a>.
+        </p>
+      </aside>
+    </div>
+  </Section>
+
+  <Section tone="cream" labelledby="gift-questions">
+    <div class="grid gap-10 lg:grid-cols-12">
+      <div class="lg:col-span-4">
+        <p class="eyebrow mb-3">Good to know</p>
+        <h2 id="gift-questions" class="text-h2 text-forest-900">Questions</h2>
+      </div>
+      <div class="lg:col-span-8">
+        <dl class="divide-y divide-line border-y border-line">
+          {[
+            ['Does the person getting it need to do anything?', 'No. The gift is booked on their address, and we email the giver the note and the start date. If the yard is locked on the first visit, we contact the giver.'],
+            ['What happens after the month?', 'It ends. There is no renewal and no card kept on file. If they want to keep going, they can book a regular weekly plan at the same price.'],
+            ['Can I give more than one month?', 'One gift is one month. Give two and you can buy a second gift for the next month, or book a regular plan in their name.'],
+            ['What if the yard is outside your area?', 'The form checks the ZIP before you pay. If we do not have a route there yet, it says so and you are not charged.'],
+          ].map(([q, a]) => (
+            <div class="py-5">
+              <dt class="text-lg font-semibold text-forest-900">{q}</dt>
+              <dd class="mt-2 text-base text-ink-700">{a}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </div>
+  </Section>
+</Site>
