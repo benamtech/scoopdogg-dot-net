@@ -122,8 +122,15 @@ async function readSettings(keys: string[]): Promise<Map<string, unknown>> {
   return new Map(rows.map((r: { key: string; value: unknown }) => [r.key, r.value]));
 }
 
-const asStringArray = (v: unknown): string[] =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.includes('@')) : [];
+/**
+ * A list of addresses, from a settings row or a caller's list. A null, a number or a string with
+ * no `@` is dropped rather than passed to the provider: `customers.email` is nullable, and a gift
+ * recipient has no mailbox at all, so `explicit: [null]` used to throw inside `sendEmail` and
+ * abort the whole review sweep (F2). Exported so the rule has a test without a database.
+ */
+export function asStringArray(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.includes('@')) : [];
+}
 
 /** The demo state, as the mail surface sees it. `demo.mode` is the same setting the
  *  client pages, the booking journey and Stripe read - one switch, four surfaces. */
@@ -234,7 +241,7 @@ export async function sendEmail(args: SendEmailArgs): Promise<SendEmailResult> {
   const demo = demoFrom(settings);
 
   const requestedTo = 'explicit' in args.recipients
-    ? args.recipients.explicit.filter((a) => a.includes('@'))
+    ? asStringArray(args.recipients.explicit)
     : asStringArray(settings.get(args.recipients.settingKey));
   const requestedCc = args.ccSettingKey ? asStringArray(settings.get(args.ccSettingKey)) : [];
   const fromRaw = settings.get(fromKey);

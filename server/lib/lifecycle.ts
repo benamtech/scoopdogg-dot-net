@@ -107,6 +107,7 @@ export async function sendAnnualReminders(): Promise<{ considered: number; sent:
       join customers c on c.id = s.customer_id
      where s.state = 'active'
        and s.frequency <> 'one_time'
+       and c.email is not null and c.email like '%@%' and c.deleted_at is null
        and s.activated_at is not null
        and s.activated_at < now() - interval '1 year'`);
   const c = await contact();
