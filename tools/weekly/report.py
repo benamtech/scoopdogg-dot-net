@@ -11,7 +11,7 @@ Baselines are the frozen 2026-12-11 files, read only, never edited:
   tools/weekly/baseline/gsc_date.jsonl              479 days, 2025-08-18..2026-12-09
   tools/weekly/baseline/ga4_channel_month.jsonl     months 2026-05..2026-12
   tools/weekly/baseline/lead/funnel_sequences.jsonl          67 sessions, 37 reached a price, 3 booked
-  tools/weekly/baseline/db_summary.md               1 paid / USD 179 all time, 2 active subs (1 trialing)
+  (private repo) db_summary.md                      1 paid / USD 179 all time, 2 active subs (1 trialing); absent here by design
   tools/weekly/baseline/s2/answers.jsonl                     223 ok answers across 8 engines
   tools/weekly/baseline/s3/grid_summary.json 49 points, 40 with results, ARP 1.27
 
@@ -224,8 +224,10 @@ class Metrics:
 # ---------------------------------------------------------------- 1 index status
 
 def count_indexed(rows):
-    total = len(rows)
-    indexed = sum(1 for row in rows if str(row.get("verdict") or "").upper() == "PASS")
+    # A row carrying an `error` (401/403/429) is not "not indexed"; it is not a measurement.
+    valid = [row for row in rows if not row.get("error") and row.get("verdict")]
+    total = len(valid)
+    indexed = sum(1 for row in valid if str(row.get("verdict") or "").upper() == "PASS")
     return indexed, total
 
 
@@ -258,6 +260,13 @@ def section_index(out, status, metrics):
                 metrics.add("index", "indexed", None, base_indexed, None, "urls", base_total)
             else:
                 indexed, total = count_indexed(rows)
+                if total == 0:
+                    this_cell = not_measured("failed", "every URL inspection row carries an error")
+                    lines.append("")
+                    lines.append(table(["Metric", "This week", "Baseline", "Change"],
+                                       [["Indexed URLs", this_cell, base_cell, "—"]]))
+                    metrics.add("index", "indexed", None, base_indexed, None, "urls", base_total)
+                    return "\n".join(lines)
                 same_set = total == base_total
                 this_cell = f"{indexed} of {total} ({pct_str(indexed, total)})"
                 lines.append("")
@@ -575,6 +584,11 @@ def baseline_sql():
               if any("booked" in row for row in rows)
               else sum(1 for row in rows if "onetime.scheduled" in str(row.get("seq") or "")))
     db = parse_db_summary(os.path.join(BASELINE, "db_summary.md"))
+    if not db:
+        # The revenue/subscription snapshot is in the private measurements repo, not this public one.
+        return {"sessions": sessions, "price": price, "booked": booked,
+                "pay_count": None, "pay_usd": None, "active": None, "trialing": None,
+                "leads_nov": None, "leads_dec": None, "missing": True}
     payments = db.get("payments by month", [])
     pay_count = sum(int(float(row.get("count") or 0)) for row in payments)
     pay_usd = sum(float(row.get("usd") or 0) for row in payments)
@@ -589,6 +603,9 @@ def baseline_sql():
 
 
 def sql_compact(base):
+    if base.get("missing"):
+        return (f"{base['price']} of {base['sessions']} reached a price; {base['booked']} booked; "
+                "revenue baseline absent (private measurements repo)")
     return (f"{base['price']} of {base['sessions']} reached a price; {base['booked']} booked; "
             f"{base['pay_count']} paid ({fmt_usd(base['pay_usd'], 2)} all time); "
             f"{base['active']} active subscriptions ({base['trialing']} trialing)")

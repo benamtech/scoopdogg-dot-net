@@ -38,11 +38,13 @@ and `budget` inputs). It:
    scopes `webmasters.readonly` and `analytics.readonly`;
 2. installs the `treg` CLI from PyPI (`tools-registry[proxy]`) and signs in with `TREG_TOKEN`;
 3. runs the loop with `DATABASE_URL` from repo secrets and a USD 1.50 cap;
-4. uploads `data/weekly/<date>/` and the report as an artifact;
-5. commits **only the report** to the `measurements` branch (never `main`).
+4. publishes `data/weekly/<date>/` and the report to the **private** repo
+   `benamtech/scoopdogg-measurements` over SSH (write deploy key `MEASUREMENTS_DEPLOY_KEY`), never to this
+   public repo and never as a public artifact;
+5. fails the job when any surface in `status.json` is `failed`.
 
-Secrets: `TREG_TOKEN`, `DATABASE_URL`. Permissions: `id-token: write` (WIF), `contents: write` (the
-measurements commit). The job refuses to run on forks.
+Secrets: `TREG_TOKEN`, `DATABASE_URL`, `MEASUREMENTS_DEPLOY_KEY`. Permissions: `id-token: write` (WIF) and
+`contents: read` (the site repo). The job refuses to run on forks.
 
 ## Baselines
 
@@ -53,11 +55,14 @@ a live census row otherwise. `WEEKLY_BASELINE=<dir>` points the report at a newe
 
 Files:
 
-- `gsc_date.jsonl`, `ga4_channel_month.jsonl`, `db_summary.md`
+- `gsc_date.jsonl`, `ga4_channel_month.jsonl`
 - `lead/url_inspection.jsonl`, `lead/funnel_sequences.jsonl`
 - `s2/answers.jsonl` (derived summary), `s3/grid_summary.json`
+
+The revenue/subscription baseline (`db_summary.md`) is **not** in this public repo; it lives in the private
+measurements repo. The report prints this week's counts and says "baseline absent" for the revenue comparison.
 
 ## Output
 
 - `data/weekly/<date>/` — raw responses, `status.json`, `spend.jsonl`, `metrics.csv`
-- `reports/weekly-<date>.md` — the report, committed to `measurements`
+- `reports/weekly-<date>.md` — the report, published to the private measurements repo

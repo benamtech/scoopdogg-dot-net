@@ -116,16 +116,21 @@ def one(out, job):
     cmd = build_cmd(engine, prompt_row["prompt"])
     rec = {"engine": engine, "prompt_id": prompt_row["id"], "prompt": prompt_row["prompt"],
            "run": run, "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(), "cmd": cmd}
+    attempts = []
     for attempt in (1, 2, 3):
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
             rec.update({"rc": r.returncode, "stdout": r.stdout, "stderr": r.stderr})
+            attempts.append({"rc": r.returncode, "stderr": r.stderr})
             if r.returncode == 0:
                 break
         except Exception as ex:
             rec.update({"rc": -1, "stdout": "", "stderr": str(ex)})
+            attempts.append({"rc": -1, "stderr": str(ex)})
         time.sleep(3 * attempt)
-    rec["cost_usd"] = charged(rec)
+    # Every attempt can be billed (a retry after a partial response); sum them, not the last.
+    rec["attempts"] = attempts
+    rec["cost_usd"] = sum(charged(a) for a in attempts)
     json.dump(rec, open(path, "w"))
     return path
 

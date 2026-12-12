@@ -3,16 +3,22 @@
 import json, os, subprocess, urllib.request, urllib.error, sys, pathlib, datetime
 OUT = pathlib.Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
 # GitHub Actions gets the token from google-github-actions/auth (WIF); the laptop impersonates.
-tok = os.environ.get("GOOGLE_ACCESS_TOKEN") or subprocess.check_output(["gcloud","auth","print-access-token",
-  "--impersonate-service-account=search-console@amtech-search-console.iam.gserviceaccount.com",
-  "--scopes=https://www.googleapis.com/auth/webmasters.readonly,https://www.googleapis.com/auth/analytics.readonly"],
-  stderr=subprocess.DEVNULL, text=True).strip()
+try:
+    tok = os.environ.get("GOOGLE_ACCESS_TOKEN") or subprocess.check_output(["gcloud","auth","print-access-token",
+      "--impersonate-service-account=search-console@amtech-search-console.iam.gserviceaccount.com",
+      "--scopes=https://www.googleapis.com/auth/webmasters.readonly,https://www.googleapis.com/auth/analytics.readonly"],
+      stderr=subprocess.DEVNULL, text=True).strip()
+except Exception as e:
+    print(f"NO GOOGLE TOKEN: {str(e).splitlines()[0][:160] if str(e) else type(e).__name__}", file=sys.stderr)
+    sys.exit(1)
+errors = []
 def post(url, body):
     r = urllib.request.Request(url, json.dumps(body).encode(), {"Authorization": f"Bearer {tok}", "content-type": "application/json"})
     try:
         return json.load(urllib.request.urlopen(r))
     except urllib.error.HTTPError as e:
-        print("HTTP", e.code, e.read()[:400].decode(), file=sys.stderr); return {}
+        errors.append(e.code)
+        return {}
 GSC = "https://searchconsole.googleapis.com/webmasters/v3/sites/sc-domain%3Ascoopdogg.net/searchAnalytics/query"
 end = (datetime.date.today() - datetime.timedelta(days=2)).isoformat()
 start = (datetime.date.today() - datetime.timedelta(days=480)).isoformat()
@@ -37,3 +43,7 @@ for name, spec in reports.items():
     d = post(GA, {"dateRanges": [{"startDate": "2026-01-01", "endDate": "yesterday"}], "limit": 100000, "dimensions": [{"name": x} for x in spec["dimensions"]], "metrics": [{"name": x} for x in spec["metrics"]]})
     rows = [dict(zip(spec["dimensions"] + spec["metrics"], [v["value"] for v in r["dimensionValues"]] + [v["value"] for v in r["metricValues"]])) for r in d.get("rows", [])]
     (OUT / f"{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows)); print(name, len(rows))
+
+if errors:
+    print(f"EXPORT FAILED: {len(errors)} Google API error(s): {sorted(set(errors))}", file=sys.stderr)
+    sys.exit(1)

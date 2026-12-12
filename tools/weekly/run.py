@@ -34,6 +34,7 @@ COST (measured 2026-12-11, treg catalog; the cap for this card is USD 1.50)
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
 import shutil
@@ -61,10 +62,28 @@ BUDGET = 1.50
 SURFACES = ("gsc", "ga4", "sql", "census", "geogrid")
 
 
-def sh(cmd, timeout=1800, cwd=PLAN):
-    """Run a command, return (rc, stdout, stderr). Never raises on a non-zero exit."""
+KEEP_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TERM", "USER", "LOGNAME", "SHELL", "TMPDIR")
+
+
+def base_env():
+    """The environment a treg child needs, and nothing else: no DATABASE_URL, no Google token."""
+    env = {k: os.environ[k] for k in KEEP_ENV if k in os.environ}
+    env.update({k: v for k, v in os.environ.items() if k.startswith("LC_")})
+    return env
+
+
+def env_with(**values):
+    env = base_env()
+    env.update({k: v for k, v in values.items() if v})
+    return env
+
+
+def sh(cmd, timeout=1800, cwd=PLAN, env=None):
+    """Run a command, return (rc, stdout, stderr). Never raises on a non-zero exit.
+    `env` is explicit at every call site: production secrets go only to the child that needs them."""
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd,
+                           env=env if env is not None else os.environ)
         return r.returncode, r.stdout, r.stderr
     except subprocess.TimeoutExpired as e:
         return -1, e.stdout or "", f"timeout after {timeout}s"
@@ -176,6 +195,9 @@ def main():
     if unknown:
         sys.exit(f"unknown --skip value(s): {', '.join(sorted(unknown))} (known: {', '.join(SURFACES)})")
 
+    if not math.isfinite(args.budget) or args.budget <= 0 or args.budget > BUDGET:
+        sys.exit(f"[weekly] ABORT: --budget must be a finite number in (0, {BUDGET:.2f}], got {args.budget!r}")
+
     out = args.out or os.path.join(PLAN, "data", "weekly", args.date)
     report = args.report or os.path.join(PLAN, "reports", f"weekly-{args.date}.md")
     est = estimate(args)
@@ -196,11 +218,42 @@ def main():
     os.makedirs(out, exist_ok=True)
     os.makedirs(os.path.dirname(report), exist_ok=True)
     started = dt.datetime.now(dt.timezone.utc).isoformat()
-    status = {"date": args.date, "started_at": started, "budget_usd": args.budget,
-              "estimate_usd": est, "surfaces": {}}
+    status_path = os.path.join(out, "status.json")
+    prior = {}
+    if os.path.exists(status_path):
+        try:
+            prior = json.load(open(status_path))
+        except (OSError, ValueError):
+            prior = {}
+    status = {"date": args.date, "started_at": prior.get("started_at") or started,
+              "budget_usd": args.budget, "estimate_usd": est,
+              "surfaces": dict(prior.get("surfaces") or {})}
+    status["reruns"] = list(prior.get("reruns") or []) + [{"started_at": started}]
+
+    def files_for(surface):
+        """Whether this surface's files exist, so a skipped rerun can keep a prior ran reading."""
+        if surface == "gsc":
+            return (os.path.exists(os.path.join(out, "gsc-ga4", "gsc_date.jsonl"))
+                    or os.path.exists(os.path.join(out, "url_inspection.jsonl")))
+        if surface == "ga4":
+            return os.path.exists(os.path.join(out, "gsc-ga4", "ga4_channel_month.jsonl"))
+        if surface == "sql":
+            d = os.path.join(out, "sql")
+            return os.path.isdir(d) and any(f.endswith(".jsonl") for f in os.listdir(d))
+        if surface == "census":
+            return os.path.exists(os.path.join(out, "census", "answers.jsonl"))
+        if surface == "geogrid":
+            return os.path.exists(os.path.join(out, "geogrid", "grid_stats.json"))
+        return False
 
     def mark(surface, state, **extra):
-        status["surfaces"][surface] = {"status": state, **extra}
+        prev = status["surfaces"].get(surface) or {}
+        if state == "skipped" and prev.get("status") == "ran" and files_for(surface):
+            status["surfaces"][surface] = {**prev, "reused": True,
+                                           "kept_from": prev.get("started_at") or status.get("started_at")}
+            print(f"[weekly] {surface:8s} ran (reused from {status['surfaces'][surface]['kept_from']})")
+            return
+        status["surfaces"][surface] = {"status": state, "started_at": started, **extra}
         print(f"[weekly] {surface:8s} {state}" + (f" — {extra.get('reason')}" if extra.get("reason") else ""))
 
     # ---- GSC + GA4: one exporter writes both, so they share one prerequisite ------------------
@@ -215,16 +268,23 @@ def main():
         if not ok:
             mark("gsc", "skipped", reason=why)
             mark("ga4", "skipped", reason=why)
+    google_env = env_with(GOOGLE_ACCESS_TOKEN=os.environ.get("GOOGLE_ACCESS_TOKEN"))
     if run_exports:
         dest = os.path.join(out, "gsc-ga4")
-        rc, so, se = sh([sys.executable, "tools/weekly/export_baseline.py", dest], timeout=1800)
+        rc, so, se = sh([sys.executable, "tools/weekly/export_baseline.py", dest], timeout=1800, env=google_env)
+        expected = [os.path.join(dest, "gsc_date.jsonl"), os.path.join(dest, "ga4_channel_month.jsonl")]
+        empty = [os.path.basename(p) for p in expected if not os.path.exists(p) or os.path.getsize(p) == 0]
         if rc != 0:
             mark("gsc", "failed", reason=tail(se))
             mark("ga4", "failed", reason=tail(se))
+        elif empty:
+            mark("gsc", "failed", reason="empty export: " + ", ".join(empty))
+            mark("ga4", "failed", reason="empty export: " + ", ".join(empty))
         else:
             mark("gsc", "ran", files=sorted(f for f in os.listdir(dest) if f.startswith("gsc_")))
             mark("ga4", "ran", files=sorted(f for f in os.listdir(dest) if f.startswith("ga4_")))
-        rc, so, se = sh([sys.executable, "tools/weekly/url_inspect.py", os.path.join(out, "url_inspection.jsonl")], timeout=1800)
+        rc, so, se = sh([sys.executable, "tools/weekly/url_inspect.py", os.path.join(out, "url_inspection.jsonl")],
+                        timeout=1800, env=google_env)
         status["surfaces"].setdefault("gsc", {})
         status["surfaces"]["gsc"]["url_inspection"] = "ran" if rc == 0 else "failed"
         if rc != 0:
@@ -258,9 +318,12 @@ def main():
             os.makedirs(os.path.join(out, "sql"), exist_ok=True)
             failed = []
             for name, sql in queries.items():
-                rc, so, se = sh(["node", "scripts/sql-read.mjs", sql], cwd=args.repo, timeout=120)
+                sql_env = env_with(DATABASE_URL=os.environ.get("DATABASE_URL"),
+                                   PGHOST=os.environ.get("PGHOST"), PGUSER=os.environ.get("PGUSER"),
+                                   PGPASSWORD=os.environ.get("PGPASSWORD"), PGDATABASE=os.environ.get("PGDATABASE"))
+                rc, so, se = sh(["node", "scripts/sql-read.mjs", sql], cwd=args.repo, timeout=120, env=sql_env)
                 if rc != 0:
-                    failed.append(f"{name}: {tail(se, 120)}")
+                    failed.append(f"{name}: failed (exit {rc})")
                     continue
                 with open(os.path.join(out, "sql", f"{name}.jsonl"), "w") as f:
                     f.write(so)
@@ -284,7 +347,7 @@ def main():
                "--engines", engines, "--runs", str(runs), "--workers", str(args.workers)]
         if args.resume:
             cmd.append("--resume")
-        rc, so, se = sh(cmd, timeout=3600)
+        rc, so, se = sh(cmd, timeout=3600, env=base_env())
         claude_ok = True
         if args.claude_ids:
             ccmd = [sys.executable, "tools/weekly/census.py", "--out", cdest, "--prompts", prompts,
@@ -292,24 +355,34 @@ def main():
                     "--workers", "2", "--ids", args.claude_ids]
             if args.resume:
                 ccmd.append("--resume")
-            crc, cso, cse = sh(ccmd, timeout=1800)
+            crc, cso, cse = sh(ccmd, timeout=1800, env=base_env())
             claude_ok = crc == 0
         if rc != 0:
             mark("census", "failed", reason=tail(se))
         elif not claude_ok:
             mark("census", "failed", reason="app surfaces ok; claude row failed: " + tail(cse, 200))
         else:
-            mark("census", "ran", answers=len(read_jsonl(os.path.join(cdest, "answers.jsonl"))))
+            rows = read_jsonl(os.path.join(cdest, "answers.jsonl"))
+            ok = sum(1 for r in rows if r.get("ok"))
+            if ok == 0:
+                mark("census", "failed", reason="0 ok answers (every treg call failed)")
+            else:
+                mark("census", "ran", answers=len(rows), ok=ok)
 
     # ---- geogrid -----------------------------------------------------------------------------
     # Claude's charge varies (catalog p90 $0.056, max $0.29 against a $0.048 estimate), so the
     # estimate alone cannot guarantee the cap. Read what the census actually charged before
     # starting the grid; the grid is the cheap surface and the one to drop.
     spent = sum(float(r.get("usd") or 0) for r in read_jsonl(os.path.join(out, "census", "spend.jsonl")))
+    cities_n = 1 if args.smoke else len([c for c in args.cities.split(",") if c])
+    queries_n = 1 if args.smoke else len([q for q in args.queries.split("|") if q])
+    geo_est = cities_n * queries_n * GEO_POINTS * GEO_PRICE
     if "geogrid" in skip:
         mark("geogrid", "skipped", reason="--skip")
-    elif spent > args.budget and not args.yes:
-        mark("geogrid", "skipped", reason=f"census already charged ${spent:.4f} of the ${args.budget:.2f} cap")
+    elif spent + geo_est > args.budget or spent > args.budget:
+        # --yes overrides the pre-run estimate, never the hard cap: the grid is the surface to drop.
+        mark("geogrid", "skipped",
+             reason=f"census ${spent:.4f} + grid ${geo_est:.4f} would exceed the ${args.budget:.2f} cap")
     else:
         gdest = os.path.join(out, "geogrid")
         cities = "ventura" if args.smoke else args.cities
@@ -318,7 +391,7 @@ def main():
                 "--cities", cities, "--queries", queries]
         if args.resume:
             gcmd.append("--resume")
-        rc, so, se = sh(gcmd, timeout=5400)
+        rc, so, se = sh(gcmd, timeout=5400, env=base_env())
         if rc != 0:
             mark("geogrid", "failed", reason=tail(se))
         else:
@@ -340,16 +413,19 @@ def main():
     json.dump(status, open(os.path.join(out, "status.json"), "w"), indent=1)
 
     rc, so, se = sh([sys.executable, "tools/weekly/report.py", "--dir", out, "--out", report,
-                     "--date", args.date], timeout=600)
+                     "--date", args.date], timeout=600, env=base_env())
     if rc != 0:
         print(f"[weekly] report FAILED: {tail(se)}")
     def rel(path):
         # A --out under /tmp is a smoke run; show it as given rather than as ../../../tmp.
         return os.path.relpath(path, PLAN) if os.path.abspath(path).startswith(PLAN + os.sep) else path
 
+    over = total > args.budget
     print(f"[weekly] spend ${total:.4f} of ${args.budget:.2f}; report {rel(report)}")
     print(f"[weekly] status {rel(os.path.join(out, 'status.json'))}")
-    return 0 if rc == 0 else 1
+    if over:
+        print(f"[weekly] FAIL: spend ${total:.4f} exceeds the ${args.budget:.2f} cap")
+    return 0 if rc == 0 and not over else 1
 
 
 if __name__ == "__main__":
