@@ -1,0 +1,144 @@
+# The weekly measurement loop, run by itself (tools/weekly/README.md says what it measures).
+#
+#   - Mondays at 14:00 UTC.
+#   - By hand from the Actions tab (workflow_dispatch), with an optional week label and budget.
+#
+# It reads GSC/GA4 through Workload Identity Federation (no key file), the site's database through
+# DATABASE_URL, and the AI census/Maps grid through the treg CLI. The site repo is PUBLIC, so no
+# measurement data is committed or uploaded here: data/weekly/<date>/ and the report go to the
+# private repo benamtech/scoopdogg-measurements over SSH with a write deploy key.
+name: weekly-measure
+
+on:
+  schedule:
+    - cron: '0 14 * * 1'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'Week label, YYYY-MM-DD (default: today UTC)'
+        required: false
+      budget:
+        description: 'USD cap for the run'
+        default: '1.50'
+        required: false
+
+permissions:
+  contents: read    # the site repo is public and read-only for this job
+  id-token: write   # keyless Google sign-in for Search Console + GA4
+
+concurrency:
+  group: weekly-measure
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    # This repository is public; secrets must never run on a fork.
+    if: github.repository == 'benamtech/scoopdogg-dot-net'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DATE: ${{ inputs.date || '' }}
+      BUDGET: ${{ inputs.budget || '1.50' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Resolve the week label
+        run: |
+          if [ -z "$DATE" ]; then echo "DATE=$(date -u +%F)" >> "$GITHUB_ENV"; fi
+          echo "week: $DATE (budget $BUDGET)"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install the SQL reader's dependency
+        run: npm ci --no-audit --no-fund --ignore-scripts
+
+      - name: treg CLI (pinned)
+        env:
+          TREG_TOKEN: ${{ secrets.TREG_TOKEN }}
+        run: |
+          if [ -z "$TREG_TOKEN" ]; then echo "::error::TREG_TOKEN secret is not set"; exit 1; fi
+          python3 -m pip install --disable-pip-version-check "tools-registry[proxy]==0.27.0"
+          treg login --token "$TREG_TOKEN"
+          treg --version
+
+      - name: Google token for Search Console and GA4 (no key file)
+        id: google
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/109708278569/locations/global/workloadIdentityPools/github/providers/scoopdogg
+          service_account: search-console@amtech-search-console.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/webmasters.readonly,https://www.googleapis.com/auth/analytics.readonly
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Run the weekly loop
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: python3 tools/weekly/run.py --date "$DATE" --budget "$BUDGET"
+
+      - name: Publish to the private measurements repo
+        if: always()
+        env:
+          MEASUREMENTS_DEPLOY_KEY: ${{ secrets.MEASUREMENTS_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MEASUREMENTS_DEPLOY_KEY" ]; then
+            echo "::error::MEASUREMENTS_DEPLOY_KEY secret is not set"; exit 1
+          fi
+          umask 077
+          KEY="$(mktemp)"
+          trap 'rm -f "$KEY"' EXIT
+          printf '%s\n' "$MEASUREMENTS_DEPLOY_KEY" > "$KEY"
+          mkdir -p "$HOME/.ssh"
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> "$HOME/.ssh/known_hosts"  # pinned from https://api.github.com/meta
+          export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          URL="git@github.com:benamtech/scoopdogg-measurements.git"
+          rm -rf /tmp/measurements
+          if ! git clone --depth 1 "$URL" /tmp/measurements 2>/dev/null; then
+            mkdir -p /tmp/measurements
+            git -C /tmp/measurements init -b main
+            git -C /tmp/measurements remote add origin "$URL"
+          fi
+          cd /tmp/measurements
+          git checkout -B main
+          mkdir -p "data/weekly/$DATE" reports
+          if [ -d "$GITHUB_WORKSPACE/data/weekly/$DATE" ]; then
+            cp -R "$GITHUB_WORKSPACE/data/weekly/$DATE/." "data/weekly/$DATE/"
+          fi
+          if [ -f "$GITHUB_WORKSPACE/reports/weekly-$DATE.md" ]; then
+            cp "$GITHUB_WORKSPACE/reports/weekly-$DATE.md" reports/
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "no measurement change"; exit 0; fi
+          git commit -m "weekly measurement $DATE"
+          git push origin HEAD:main
+
+      - name: Fail when a surface failed
+        if: always()
+        run: |
+          python3 - "$DATE" <<'PY'
+          import json, os, sys
+          date = sys.argv[1]
+          path = f"data/weekly/{date}/status.json"
+          if not os.path.exists(path):
+              print("no status.json; the run did not complete")
+              sys.exit(1)
+          status = json.load(open(path))
+          bad = [k for k, v in (status.get("surfaces") or {}).items() if v.get("status") == "failed"]
+          print("failed surfaces:", bad or "none")
+          sys.exit(1 if bad else 0)
+          PY
