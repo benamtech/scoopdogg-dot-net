@@ -37,6 +37,7 @@ import Stripe from 'stripe';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { loadEnv } from './_env.mjs';
+import { payOnPage } from '../gates/_pay-checkout.mjs';
 // The date arithmetic is the page's, the server's and this harness's, from one place. Node's own
 // type stripping resolves the .ts specifier, the same way `npm test` runs tests/*.test.ts.
 import { giftStartMonday } from '../src/shared/gift.ts';
@@ -239,43 +240,11 @@ try {
   await page.goto(apiJson.url, { waitUntil: 'domcontentloaded' });
   await page.waitForURL(/checkout\.stripe\.com/, { timeout: 60_000 }).catch(() => {});
 
-  const selectCard = async () => {
-    // Stripe asks for the email first when the session has none, and the card fields stay hidden until the
-    // "Card" radio is chosen (seen on the 12-12 failure screenshot).
-    const email = page.locator('#email');
-    if (await email.isVisible().catch(() => false) && !(await email.inputValue().catch(() => ''))) {
-      await email.fill(body.giver_email).catch(() => {});
-    }
-    for (let i = 0; i < 3; i++) {
-      if (await page.locator('#cardNumber').isVisible().catch(() => false)) return;
-      await page.getByRole('radio', { name: /^card$/i }).check({ timeout: 5000, force: true }).catch(() => {});
-      if (await page.locator('#cardNumber').waitFor({ timeout: 5000 }).then(() => true, () => false)) return;
-      await page.getByText('Card', { exact: true }).first().click({ timeout: 5000 }).catch(() => {});
-      if (await page.locator('#cardNumber').waitFor({ timeout: 5000 }).then(() => true, () => false)) return;
-      if (await page.locator('#cardNumber').isVisible().catch(() => false)) return;
-      await page.getByTestId('card-accordion-item').click({ timeout: 5000 }).catch(() => {});
-      if (await page.locator('#cardNumber').waitFor({ timeout: 5000 }).then(() => true, () => false)) return;
-      await page.locator('#payment-method-accordion-item-title-card').click({ force: true, timeout: 5000 }).catch(() => {});
-      if (await page.locator('#cardNumber').waitFor({ timeout: 5000 }).then(() => true, () => false)) return;
-    }
-  };
   let hostedPaid = false;
   try {
-    await selectCard();
-    await page.locator('#cardNumber').fill(CARD);
-  await page.locator('#cardExpiry').fill('12 / 34');
-  await page.locator('#cardCvc').fill('123');
-  await page.locator('#billingName').fill(body.giver_name);
-  const postal = page.locator('#billingPostalCode');
-  if (await postal.count()) await postal.fill(zip.postal_code);
-  // Link is ticked by default and then demands a phone number. This run pays with a plain card.
-  const saveInfo = page.locator('#enableStripePass');
-  if (await saveInfo.count().catch(() => 0)) await saveInfo.uncheck({ timeout: 5000 }).catch(() => {});
-  const phone = page.locator('#phoneNumber');
-  if (await phone.isVisible().catch(() => false)) await phone.fill('8055550123').catch(() => {});
-
-    await page.locator('button[type=submit]').click();
-    await page.waitForURL(/\/gift\/thanks/, { timeout: 60_000 });
+    // One driver for Stripe's hosted page, shared with every money gate (gates/_pay-checkout.mjs knows both layouts).
+    await payOnPage(page, { card: CARD, name: body.giver_name, zip: zip.postal_code, email: body.giver_email,
+      leaveTo: /\/gift\/thanks/, screenshot: 'output/gift-e2e-failure.png' });
     hostedPaid = true;
     check('the test card paid and Stripe returned to /gift/thanks', true);
   } catch (e) {
