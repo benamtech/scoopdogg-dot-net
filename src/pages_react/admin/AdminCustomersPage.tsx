@@ -32,6 +32,21 @@ export default function AdminCustomersPage() {
 
   const load = async () => { try { setRows((await adminApi.customers()).customers); } catch (e) { setError((e as Error).message); } };
   useEffect(() => { load(); }, []);
+  // The "Charge for a job" screen hands a weekly plan over here with the fields it already has
+  // (`?invite=1&name=…`). The price is the number typed there, so nothing is retyped on a phone.
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    if (p.get('invite') !== '1') return;
+    setForm({
+      ...BLANK,
+      name: p.get('name') ?? '',
+      email: p.get('email') ?? '',
+      phone: p.get('phone') ?? '',
+      address: p.get('address') ?? '',
+      price: p.get('price') ?? '',
+    });
+    setOpen(true);
+  }, []);
 
   const send = async () => {
     setBusy(true); setError(''); setNote('');

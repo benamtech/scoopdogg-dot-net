@@ -1,0 +1,456 @@
+/**
+ * Charge for a job — the screen Josue opens when a customer says yes in the yard.
+ *
+ * Built for a phone first (one column, full-width targets): who, what, send, and the link. The
+ * send is one request to `charge-for-job`, which makes the lead, the one-line quote and the
+ * capability link on the same rail as every other quote. There is no Checkout call here and no
+ * fee talk: the customer pays on Scoop Dogg's site, and the money lands with the rest of the jobs.
+ *
+ * The weekly plan is the exception and is not charged here — it hands off to the existing invite
+ * form, prefilled, because a plan is a subscription and the invite is the thing that sets it up.
+ */
+import { useEffect, useMemo, useState, type InputHTMLAttributes } from 'react';
+import AdminLayout from '../../components/admin/AdminLayout';
+import {
+  adminApi, type ChargeForJobResult, type CustomerRow, type RateCard,
+} from '../../lib/adminApi';
+import { money } from '../../shared/quote-math';
+
+type Step = 'who' | 'what' | 'send' | 'result';
+type Mode = 'rate' | 'custom' | 'plan';
+
+const BLANK = { name: '', phone: '', email: '', address: '', postal_code: '' };
+const card = 'bg-white rounded-card shadow-card p-5 sm:p-6';
+const primary = 'btn-primary w-full sm:w-auto';
+const secondary = 'btn bg-cream text-dark hover:bg-sage-light w-full sm:w-auto';
+
+/** Dollars typed on a phone -> cents. `NaN` is the only "not a number yet" answer. */
+const toCents = (s: string) => {
+  const n = Number(String(s).trim().replace(/[$,]/g, ''));
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : NaN;
+};
+const emailOk = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
+
+/** Clipboard with a fallback for the non-secure context a phone can be on. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const done = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return done;
+  }
+}
+
+function Field({ label, hint, className, ...props }: { label: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <label className="block">
+      <span className="field-label">
+        {label}
+        {hint && <span className="font-normal text-ink-400"> {hint}</span>}
+      </span>
+      <input className={className ? `field ${className}` : 'field'} {...props} />
+    </label>
+  );
+}
+
+const MODES: { key: Mode; label: string; hint: string }[] = [
+  { key: 'rate', label: 'A price from the rate card', hint: 'Pick the service and the tier.' },
+  { key: 'custom', label: 'A one-time amount', hint: 'Type the price you agreed and what it is for.' },
+  { key: 'plan', label: 'A weekly plan', hint: 'Hands off to the invite form, prefilled.' },
+];
+
+export default function AdminChargePage() {
+  const [step, setStep] = useState<Step>('who');
+  const [form, setForm] = useState({ ...BLANK });
+  const [customerId, setCustomerId] = useState('');
+  const [customers, setCustomers] = useState<CustomerRow[] | null>(null);
+
+  const [mode, setMode] = useState<Mode>('rate');
+  const [rateCard, setRateCard] = useState<RateCard | null>(null);
+  const [cardError, setCardError] = useState('');
+  const [serviceSlug, setServiceSlug] = useState('');
+  const [tierId, setTierId] = useState('');
+  const [rateAmount, setRateAmount] = useState('');
+  const [ownAmount, setOwnAmount] = useState(false);
+  const [customAmount, setCustomAmount] = useState('');
+  const [customDescription, setCustomDescription] = useState('');
+  const [planPrice, setPlanPrice] = useState('');
+
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<ChargeForJobResult | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [canShare, setCanShare] = useState(false);
+  const [origin, setOrigin] = useState('');
+
+  useEffect(() => {
+    setCanShare(typeof navigator !== 'undefined' && typeof navigator.share === 'function');
+    setOrigin(window.location.origin);
+    adminApi.customers().then((r) => setCustomers(r.customers)).catch(() => setCustomers([]));
+    adminApi.rateCard()
+      .then((r) => {
+        setRateCard(r);
+        const first = r.services.find((s) => s.kind === 'one_time' && s.status !== 'retired');
+        if (first) setServiceSlug(first.slug);
+      })
+      .catch((e) => setCardError((e as Error).message));
+  }, []);
+
+  const services = useMemo(() => {
+    const all = (rateCard?.services ?? []).filter((s) => s.status !== 'retired');
+    const oneTime = all.filter((s) => s.kind === 'one_time');
+    return oneTime.length ? oneTime : all;
+  }, [rateCard]);
+
+  const tiers = useMemo(
+    () => (rateCard?.tiers ?? []).filter((t) => t.service_slug === serviceSlug && t.status !== 'retired'),
+    [rateCard, serviceSlug],
+  );
+  const tier = tiers.find((t) => t.id === tierId) ?? null;
+  const serviceName = services.find((s) => s.slug === serviceSlug)?.name ?? '';
+
+  const amountText = mode === 'rate' ? rateAmount : mode === 'custom' ? customAmount : '';
+  const amountCents = toCents(amountText);
+  const description = mode === 'rate'
+    ? (tier ? `${serviceName} — ${tier.label}` : '')
+    : customDescription.trim();
+
+  const whoOk = form.name.trim().length >= 2
+    && (form.phone.replace(/\D/g, '').length >= 10 || emailOk(form.email))
+    && form.address.trim().length >= 3
+    && /^\d{5}$/.test(form.postal_code.trim());
+
+  const whatOk = mode === 'rate'
+    ? Boolean(tier) && Number.isFinite(amountCents)
+    : mode === 'custom'
+      ? description.length >= 2 && description.length <= 300 && Number.isFinite(amountCents)
+      : emailOk(form.email);
+
+  const pickCustomer = (id: string) => {
+    setCustomerId(id);
+    const c = customers?.find((x) => x.id === id);
+    if (!c) return;
+    setForm({
+      name: c.name,
+      phone: /\d/.test(c.phone ?? '') ? c.phone : '',
+      email: c.email ?? '',
+      address: c.address ?? '',
+      postal_code: '',
+    });
+  };
+
+  const chooseService = (slug: string) => {
+    setServiceSlug(slug);
+    setTierId('');
+    setRateAmount('');
+    setOwnAmount(false);
+  };
+
+  const chooseTier = (id: string) => {
+    setTierId(id);
+    const t = tiers.find((x) => x.id === id);
+    setRateAmount(t?.price_cents != null ? String(t.price_cents / 100) : '');
+  };
+
+  const inviteHref = (() => {
+    const p = new URLSearchParams({ invite: '1' });
+    if (form.name.trim()) p.set('name', form.name.trim());
+    if (form.phone.trim()) p.set('phone', form.phone.trim());
+    if (form.email.trim()) p.set('email', form.email.trim());
+    if (form.address.trim()) p.set('address', form.address.trim());
+    if (planPrice.trim()) p.set('price', planPrice.trim());
+    return `/admin/customers?${p.toString()}`;
+  })();
+
+  const link = result
+    ? (/^https?:\/\//i.test(result.url) ? result.url : `${origin}${result.url}`)
+    : '';
+  const shownCents = result?.quote.quote.total_cents ?? amountCents;
+
+  const send = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const r = await adminApi.chargeForJob({
+        name: form.name.trim(),
+        phone: form.phone.trim(),
+        email: form.email.trim(),
+        address: form.address.trim(),
+        postal_code: form.postal_code.trim(),
+        description,
+        amount_cents: amountCents,
+      });
+      setResult(r);
+      setStep('result');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const share = async () => {
+    if (!result) return;
+    try {
+      await navigator.share({
+        title: `Scoop Dogg quote #${result.number}`,
+        text: result.quote.quote.title || 'Your Scoop Dogg quote',
+        url: link,
+      });
+    } catch {
+      // Cancelling the share sheet is not an error.
+    }
+  };
+
+  const copy = async () => {
+    if (!link) return;
+    const done = await copyText(link);
+    setCopied(done);
+    if (done) window.setTimeout(() => setCopied(false), 2500);
+  };
+
+  const restart = () => {
+    setStep('who');
+    setForm({ ...BLANK });
+    setCustomerId('');
+    setMode('rate');
+    setTierId('');
+    setRateAmount('');
+    setOwnAmount(false);
+    setCustomAmount('');
+    setCustomDescription('');
+    setPlanPrice('');
+    setResult(null);
+    setError('');
+    setCopied(false);
+  };
+
+  const stepLabel = step === 'who' ? 'Who' : step === 'what' ? 'What' : step === 'send' ? 'Send' : 'Done';
+  const stepNumber = step === 'result' ? 3 : step === 'who' ? 1 : step === 'what' ? 2 : 3;
+  const firstName = form.name.trim().split(/\s+/)[0] || 'them';
+
+  return (
+    <AdminLayout>
+      <div className="mx-auto max-w-xl" data-charge-screen>
+        <div className="mb-4">
+          <h1 className="font-serif text-2xl text-dark sm:text-3xl">Charge for a job</h1>
+          <p className="mt-1 text-sm text-dark/60">A one-time job closed on the phone. The customer pays on Scoop Dogg&rsquo;s site.</p>
+        </div>
+
+        <p className="mb-4 text-xs font-semibold uppercase tracking-wider text-forest" data-charge-step>
+          {step === 'result' ? 'Done' : `Step ${stepNumber} of 3 · ${stepLabel}`}
+        </p>
+
+        {step === 'who' && (
+          <div className={card}>
+            <h2 className="font-serif text-xl text-dark">Who is it for?</h2>
+
+            <label className="mt-4 block">
+              <span className="field-label">Existing customer</span>
+              <select className="field" value={customerId} onChange={(e) => pickCustomer(e.target.value)}>
+                <option value="">Someone new</option>
+                {(customers ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}{/\d/.test(c.phone ?? '') ? ` · ${c.phone}` : ''}</option>
+                ))}
+              </select>
+            </label>
+
+            <div className="mt-4 flex flex-col gap-4">
+              <Field label="Their name" autoComplete="name" value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <Field label="Mobile phone" hint="(or email)" type="tel" inputMode="tel" autoComplete="tel" value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              <Field label="Email" hint="(optional)" type="email" inputMode="email" autoComplete="email" value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              <Field label="Service address" autoComplete="street-address" value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })} />
+              <Field label="ZIP code" hint="(5 digits)" inputMode="numeric" autoComplete="postal-code" maxLength={5}
+                value={form.postal_code} onChange={(e) => setForm({ ...form, postal_code: e.target.value })} />
+            </div>
+
+            {!whoOk && (
+              <p className="mt-3 text-sm text-dark/60">A name, a phone or email, the address and a 5-digit ZIP.</p>
+            )}
+            <div className="mt-5">
+              <button type="button" className={primary} disabled={!whoOk} onClick={() => setStep('what')}>Next: what is it?</button>
+            </div>
+          </div>
+        )}
+
+        {step === 'what' && (
+          <div className={card}>
+            <h2 className="font-serif text-xl text-dark">What is the job?</h2>
+            <p className="mt-1 text-sm text-dark/60">{form.name}{form.address ? ` · ${form.address}` : ''}</p>
+
+            <div className="mt-4 flex flex-col gap-2">
+              {MODES.map((m) => (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => setMode(m.key)}
+                  aria-pressed={mode === m.key}
+                  className={`rounded-xl border px-4 py-3.5 text-left transition-colors ${
+                    mode === m.key ? 'border-forest bg-forest/5' : 'border-line bg-white hover:bg-cream'
+                  }`}
+                >
+                  <span className="block text-base font-semibold text-dark">{m.label}</span>
+                  <span className="block text-sm text-dark/60">{m.hint}</span>
+                </button>
+              ))}
+            </div>
+
+            {mode === 'rate' && (
+              <div className="mt-4 flex flex-col gap-4">
+                {cardError && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">The rate card did not load ({cardError}). Use a one-time amount.</p>}
+                <label className="block">
+                  <span className="field-label">Service</span>
+                  <select className="field" value={serviceSlug} onChange={(e) => chooseService(e.target.value)}>
+                    <option value="">Choose</option>
+                    {services.map((s) => <option key={s.slug} value={s.slug}>{s.name}</option>)}
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="field-label">Tier</span>
+                  <select className="field" value={tierId} onChange={(e) => chooseTier(e.target.value)} disabled={!serviceSlug}>
+                    <option value="">Choose</option>
+                    {tiers.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}{t.price_cents != null ? ` — ${money(t.price_cents)}` : ' — quote'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Field label="Amount" hint="(from the rate card)" inputMode="decimal" value={rateAmount}
+                  disabled={!ownAmount}
+                  onChange={(e) => setRateAmount(e.target.value)}
+                  className="disabled:bg-cream disabled:text-ink-500" />
+                <label className="flex items-center gap-3 rounded-xl border border-line px-4 py-3.5">
+                  <input type="checkbox" className="h-5 w-5 accent-forest-700" checked={ownAmount}
+                    onChange={(e) => setOwnAmount(e.target.checked)} />
+                  <span className="text-base text-dark">Custom amount</span>
+                </label>
+              </div>
+            )}
+
+            {mode === 'custom' && (
+              <div className="mt-4 flex flex-col gap-4">
+                <Field label="Amount" inputMode="decimal" placeholder="350" value={customAmount}
+                  onChange={(e) => setCustomAmount(e.target.value)} />
+                <Field label="What it is for" hint="(one line the customer sees)" maxLength={300}
+                  placeholder="Haul away a pile of yard waste" value={customDescription}
+                  onChange={(e) => setCustomDescription(e.target.value)} />
+              </div>
+            )}
+
+            {mode === 'plan' && (
+              <div className="mt-4 flex flex-col gap-4">
+                <Field label="What they pay you now, a month" hint="(optional)" inputMode="decimal" placeholder="120"
+                  value={planPrice} onChange={(e) => setPlanPrice(e.target.value)} />
+                <p className="text-sm text-dark/60">
+                  This opens the invite form with their details filled in. The plan is set up there.
+                </p>
+                {emailOk(form.email) ? (
+                  <a className={primary} href={inviteHref}>Open the invite form</a>
+                ) : (
+                  <>
+                    <button type="button" className={primary} disabled>Open the invite form</button>
+                    <p className="text-sm text-dark/60">Go back and add an email — the invite is sent by email.</p>
+                  </>
+                )}
+              </div>
+            )}
+
+            {mode !== 'plan' && !whatOk && (
+              <p className="mt-3 text-sm text-dark/60">
+                {mode === 'rate' ? 'Pick a tier, and a price if the tier has none.' : 'An amount and one line about the job.'}
+              </p>
+            )}
+
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+              <button type="button" className={secondary} onClick={() => setStep('who')}>Back</button>
+              {mode !== 'plan' && (
+                <button type="button" className={primary} disabled={!whatOk} onClick={() => setStep('send')}>Next: send</button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {step === 'send' && (
+          <div className={card}>
+            <h2 className="font-serif text-xl text-dark">Send the link</h2>
+            <dl className="mt-4 space-y-2 text-base">
+              <div className="flex justify-between gap-4"><dt className="text-dark/60">Who</dt><dd className="text-right text-dark">{form.name}<span className="block text-sm text-dark/60">{form.phone || form.email}</span></dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-dark/60">Where</dt><dd className="text-right text-dark">{form.address}<span className="block text-sm text-dark/60">{form.postal_code}</span></dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-dark/60">Job</dt><dd className="text-right text-dark">{description}</dd></div>
+              <div className="flex justify-between gap-4 border-t border-line pt-2"><dt className="text-dark/60">Amount</dt><dd className="font-serif text-xl text-dark">{Number.isFinite(amountCents) ? money(amountCents) : '—'}</dd></div>
+            </dl>
+
+            {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
+
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+              <button type="button" className={secondary} disabled={busy} onClick={() => setStep('what')}>Back</button>
+              <button type="button" className={primary} disabled={busy} onClick={send} data-charge-send>
+                {busy ? 'Sending…' : `Send ${firstName} the link`}
+              </button>
+            </div>
+            <p className="mt-3 text-sm text-dark/60">
+              Payment goes through Scoop Dogg&rsquo;s site, so it lands with the rest of your jobs.
+            </p>
+          </div>
+        )}
+
+        {step === 'result' && result && (
+          <div className={card} data-charge-result>
+            <h2 className="font-serif text-xl text-dark">Link ready for {firstName}</h2>
+            <p className="mt-1 text-sm text-dark/60">
+              Quote #{result.number} · {Number.isFinite(shownCents) ? money(shownCents) : ''}
+            </p>
+
+            <input readOnly className="field mt-4 font-mono text-sm" value={link}
+              onFocus={(e) => e.currentTarget.select()} aria-label="Quote link" />
+
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+              {canShare && (
+                <button type="button" className={primary} onClick={share}>Share</button>
+              )}
+              <button type="button" className={canShare ? secondary : primary} onClick={copy}>
+                {copied ? 'Copied' : 'Copy the link'}
+              </button>
+            </div>
+
+            <p className="mt-4 text-sm text-dark/70">
+              {!form.email.trim() || result.email === 'none'
+                ? 'No email was given, so the link is yours to share.'
+                : result.email === 'failed'
+                  ? 'The email did not go out — share the link yourself.'
+                  : `Emailed to ${form.email}.`}
+            </p>
+
+            {result.out_of_area && (
+              <p className="mt-2 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-700">
+                That ZIP is outside the usual routes. Still fine — just a longer drive.
+              </p>
+            )}
+
+            <p className="mt-4 text-sm text-dark/60">
+              Payment goes through Scoop Dogg&rsquo;s site, so it lands with the rest of your jobs.
+            </p>
+
+            <div className="mt-5">
+              <button type="button" className={secondary} onClick={restart}>Charge another job</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </AdminLayout>
+  );
+}
