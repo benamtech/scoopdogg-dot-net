@@ -46,6 +46,11 @@ and `budget` inputs). It:
 Secrets: `TREG_TOKEN`, `DATABASE_URL`, `MEASUREMENTS_DEPLOY_KEY`. Permissions: `id-token: write` (WIF) and
 `contents: read` (the site repo). The job refuses to run on forks.
 
+### Smoke run
+`gh workflow run weekly-measure.yml -f smoke=true` runs one prompt, one run, one city and one query (about USD 0.07-0.12)
+into `data/weekly/smoke-<date>/` and `reports/weekly-smoke-<date>.md` in the private repo, with a banner saying it is not a
+weekly reading. Anything that reads weeks (`data/weekly/*/metrics.csv`) must skip `smoke-*` directories.
+
 ## Baselines
 
 `tools/weekly/baseline/` is the frozen 2026-12-11 snapshot the report compares against. The census baseline
